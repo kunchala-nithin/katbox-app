@@ -20,6 +20,7 @@ import assistantRoutes from "./routes/assistant.routes";
 import fcmRoutes from "./routes/fcm.routes";
 import adminNotificationsRoutes from "./routes/adminNotifications.routes";
 import { setSocketServer } from "./utils/socket";
+import User from "./models/User";
 import { processOrderAlarmSchedules } from "./utils/orderNotifications";
 import {
   migrateExistingNotificationExpiry,
@@ -42,16 +43,27 @@ setSocketServer(io);
 // Authenticate Socket.IO clients when they provide a KatBox JWT.
 // Existing non-role notification clients remain compatible with the
 // legacy `join` event while the Chef app uses authenticated room joining.
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     const rawToken = socket.handshake.auth?.token;
-    if (!rawToken) return next();
+    const appId = socket.handshake.auth?.appId;
+    if (!rawToken) {
+      if (appId === "com.katbox.admin") return next(new Error("Admin authentication required"));
+      return next();
+    }
     const secret = process.env.JWT_SECRET;
     if (!secret) return next(new Error("Server authentication configuration is incomplete"));
     const decoded = jwt.verify(String(rawToken), secret) as jwt.JwtPayload;
     const userId = decoded.userId;
     if (typeof userId !== "string") return next(new Error("Invalid authentication identity"));
     socket.data.userId = userId;
+    const user = await User.findById(userId).select("isAdmin isChef").lean();
+    if (!user) return next(new Error("Authenticated user not found"));
+    socket.data.isAdmin = user.isAdmin === true;
+    socket.data.isChef = user?.isChef === true;
+    if (appId === "com.katbox.admin" && socket.data.isAdmin !== true) {
+      return next(new Error("Admin access required"));
+    }
     return next();
   } catch {
     return next(new Error("Invalid or expired token"));

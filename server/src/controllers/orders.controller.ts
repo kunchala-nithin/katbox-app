@@ -2441,7 +2441,9 @@ export const updateScheduleStatus = async (req: AuthRequest, res: Response) => {
   try {
     const { orderId } = req.params;
     const { dateStr, status } = req.body;
+    const rawUserId = String(req.user?.userId || req.user?._id || req.user?.id || "").trim();
 
+    if (!rawUserId) return res.status(401).json({ success: false, message: "Unauthorized" });
     if (!dateStr || !status) {
       return res.status(400).json({ success: false, message: "dateStr and status required." });
     }
@@ -2449,6 +2451,25 @@ export const updateScheduleStatus = async (req: AuthRequest, res: Response) => {
     const order = await Order.findOne({ orderId });
     if (!order) {
       return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    // A schedule may be changed only by an Admin or the Chef assigned to
+    // this order. Role and assignment are always read from MongoDB.
+    const caller = mongoose.Types.ObjectId.isValid(rawUserId)
+      ? await User.findById(rawUserId).select("isAdmin isChef")
+      : null;
+    const isAdminCaller = caller?.isAdmin === true;
+    const chefProfile = !isAdminCaller && caller?.isChef
+      ? await Chef.findOne({ user: rawUserId }).select("_id user name orderHistory")
+      : null;
+    if (!isAdminCaller) {
+      const assignedIds = [String((chefProfile as any)?._id || ""), rawUserId].filter(Boolean);
+      const assignedById = assignedIds.includes(String((order as any).chefId || ""));
+      const assignedByName = !!chefProfile && String((order as any).chefName || "").trim().toLowerCase() === String((chefProfile as any).name || "").trim().toLowerCase();
+      const assignedByHistory = Array.isArray((chefProfile as any)?.orderHistory) && (chefProfile as any).orderHistory.some((id: any) => String(id) === String(order._id));
+      if (!caller?.isChef || !chefProfile || !(assignedById || assignedByName || assignedByHistory)) {
+        return res.status(403).json({ success: false, message: "Only the assigned chef or an admin can update this delivery schedule." });
+      }
     }
 
     const normalizedStatus = String(status).trim();

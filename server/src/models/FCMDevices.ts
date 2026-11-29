@@ -7,7 +7,7 @@ export interface IFCMDevice extends Document {
   recipientName: string;
   token: string;
   role: FCMDeviceRole;
-  appId: "com.katbox.app" | "com.katbox.chef";
+  appId: "com.katbox.app" | "com.katbox.chef" | "com.katbox.admin";
   platform: "android" | "ios";
   deviceId?: string;
   enabled: boolean;
@@ -44,7 +44,7 @@ const schema = new Schema<IFCMDevice>(
     },
     appId: {
       type: String,
-      enum: ["com.katbox.app", "com.katbox.chef"],
+      enum: ["com.katbox.app", "com.katbox.chef", "com.katbox.admin"],
       required: true,
     },
     platform: {

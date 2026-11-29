@@ -290,10 +290,16 @@ const getVerifiedClerkIdentity = async (req: express.Request) => {
 
   const email = normalizeEmail(emailRecord.email_address);
   if (!email) throw new Error("VERIFIED_GOOGLE_EMAIL_REQUIRED");
+  const isGoogleOAuth = Array.isArray(clerkUser.external_accounts) &&
+    clerkUser.external_accounts.some((account: any) =>
+      ["oauth_google", "google"].includes(String(account.provider || "").toLowerCase())
+    );
+
   return {
     clerkId,
     email,
     name: [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(" ").trim(),
+    isGoogleOAuth,
   };
 };
 
@@ -481,6 +487,57 @@ router.post("/chef/clerk-login", async (req, res) => {
       code: "CHEF_GOOGLE_LOGIN_FAILED",
       message: "Unable to complete Google sign-in. Please try again.",
     });
+  }
+});
+
+/**
+ * POST /auth/admin/clerk-login
+ * Google-only login for the standalone Admin app. It never asks for a
+ * phone number, never creates a user, and never grants isAdmin.
+ * The verified Clerk email must match an existing MongoDB Admin account.
+ */
+router.post("/admin/clerk-login", async (req, res) => {
+  try {
+    let identity: { clerkId: string; email: string; name: string; isGoogleOAuth?: boolean };
+    try {
+      identity = await getVerifiedClerkIdentity(req);
+    } catch (error: any) {
+      const code = error?.message || "INVALID_CLERK_SESSION";
+      const status = code === "CLERK_SECRET_KEY_MISSING" ? 500 : 401;
+      return res.status(status).json({ success: false, code, message: status === 500 ? "Authentication configuration is incomplete." : "Google sign-in could not be verified. Please sign in again." });
+    }
+
+    if (identity.isGoogleOAuth !== true) {
+      return res.status(403).json({ success: false, code: "GOOGLE_SIGN_IN_REQUIRED", message: "Please sign in using Google to access KatBox Admin." });
+    }
+
+    const [clerkUser, emailUser] = await Promise.all([
+      User.findOne({ clerkId: identity.clerkId }),
+      User.findOne({ email: identity.email }),
+    ]);
+
+    if (clerkUser && emailUser && String(clerkUser._id) !== String(emailUser._id)) {
+      return res.status(409).json({ success: false, code: "ADMIN_ACCOUNT_LINK_CONFLICT", message: "This Google identity is linked to a different KatBox account. Contact support." });
+    }
+
+    const user: any = clerkUser || emailUser;
+    if (!user || user.isAdmin !== true) {
+      return res.status(403).json({ success: false, code: "ADMIN_ACCESS_REQUIRED", message: "This Google account is not authorized for KatBox Admin." });
+    }
+
+    if (user.clerkId && user.clerkId !== identity.clerkId) {
+      return res.status(409).json({ success: false, code: "CLERK_ACCOUNT_MISMATCH", message: "This KatBox Admin account is linked to a different Google identity." });
+    }
+    if (normalizeEmail(user.email) !== identity.email) {
+      return res.status(409).json({ success: false, code: "ADMIN_EMAIL_MISMATCH", message: "The verified Google email does not match this Admin account." });
+    }
+
+    if (!user.clerkId) { user.clerkId = identity.clerkId; await user.save(); }
+    const token = issueKatboxToken(user);
+    return res.status(200).json({ success: true, token, user: buildUserResponse(user) });
+  } catch (error: any) {
+    console.error("Admin Google login failed:", error?.code || error?.message || error);
+    return res.status(500).json({ success: false, code: "ADMIN_GOOGLE_LOGIN_FAILED", message: "Unable to complete Admin sign-in. Please try again." });
   }
 });
 
@@ -2430,7 +2487,8 @@ router.post(
 
       if (
         appId !== "com.katbox.app" &&
-        appId !== "com.katbox.chef"
+        appId !== "com.katbox.chef" &&
+        appId !== "com.katbox.admin"
       ) {
         return res.status(400).json({
           success: false,
@@ -2466,7 +2524,12 @@ router.post(
 
       let role: "customer" | "chef" | "admin";
 
-      if (appId === "com.katbox.chef") {
+      if (appId === "com.katbox.admin") {
+        if (user.isAdmin !== true) {
+          return res.status(403).json({ success: false, message: "Admin access is required for the Admin application." });
+        }
+        role = "admin";
+      } else if (appId === "com.katbox.chef") {
         if (!user.isChef) {
           return res.status(403).json({
             success: false,

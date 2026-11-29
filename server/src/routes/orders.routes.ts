@@ -17,6 +17,7 @@ import {
   processRefund,
 } from "../controllers/orders.controller";
 import { protect } from "../middleware/auth.middleware";
+import { requireAdmin } from "../middleware/requireAdmin";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -48,8 +49,8 @@ router.post("/create", protect, createOrder);
 
 router.get("/my-orders", protect, getMyOrders);
 router.get("/chef-orders", protect, getChefOrders);
-router.get("/all", protect, getAllOrders);
-router.get("/admin/orders", protect, getAllOrders);
+router.get("/all", protect, requireAdmin, getAllOrders);
+router.get("/admin/orders", protect, requireAdmin, getAllOrders);
 
 // Customer-initiated cancellation.
 router.patch("/:orderId/cancel", protect, cancelOrderByCustomer);
