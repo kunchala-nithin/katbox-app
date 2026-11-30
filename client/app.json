@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "KatBox",
@@ -98,14 +97,7 @@
           "isAndroidForegroundServiceEnabled": false
         }
       ],
-      [
-        "expo-notifications",
-        {
-          "sounds": [
-            "./assets/sounds/alarm_10s.mp3"
-          ]
-        }
-      ],
+      "expo-notifications",
       "@react-native-firebase/messaging"
     ],
     "experiments": {
@@ -115,9 +107,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "3a2e7f59-ab6b-4d58-9bb1-d1455425ed31"
+        "projectId": "9812f3d2-ecb2-4f7c-8a61-050a48f5a56d"
       }
     },
-    "owner": "testkatbox9"
+    "owner": "testkatbox69"
   }
 }

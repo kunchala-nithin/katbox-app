@@ -84,8 +84,16 @@ export default function AdminTabsLayout() {
                 const fresh = await refreshUser()
                 if (fresh && mounted) {
                     setIsAdmin(!!fresh.isAdmin)
-                } else if (!cached && mounted) {
-                    setIsAdmin(false)
+                } else {
+                    const remainingToken = await getToken()
+                    if (!remainingToken || isTokenExpired(remainingToken)) {
+                        if (mounted) {
+                            setAllowed(false)
+                            setIsAdmin(false)
+                        }
+                    } else if (!cached && mounted) {
+                        setIsAdmin(false)
+                    }
                 }
             } catch (e) {
                 console.log('AdminTabsLayout auth error:', e)
@@ -113,7 +121,7 @@ export default function AdminTabsLayout() {
         return <View style={{ flex: 1, backgroundColor: '#0F172A' }} />
     }
     if (!allowed) return <Redirect href="/login" />
-    if (!isAdmin) return <Redirect href="/login" />
+    if (!isAdmin) return <Redirect href="/unauthorized" />
 
     return (
         <Tabs

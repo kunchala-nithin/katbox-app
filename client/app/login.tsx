@@ -1270,7 +1270,6 @@ const Login = () => {
 
             isChef: res.data.user.isChef,
 
-            isAdmin: res.data.user.isAdmin,
 
           }
 
@@ -1290,7 +1289,6 @@ const Login = () => {
          * Do not call router.replace() from this screen. The root
          * layout owns authenticated navigation and chooses the
          * correct destination from the saved MongoDB user role:
-         *   Admin    -> /admin/all-users
          *   Chef     -> /(tabs)/Home (chef management is in the standalone Chef app)
          *   Customer -> /(tabs)/Home
          *

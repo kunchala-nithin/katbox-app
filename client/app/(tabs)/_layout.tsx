@@ -50,7 +50,6 @@ type RoleState =
   | 'loading'
   | 'unauth'
   | 'customer'
-  | 'admin'
 
 export default function TabsLayout() {
   const router = useRouter()
@@ -97,12 +96,6 @@ export default function TabsLayout() {
         if (!isCurrentLoad()) return
 
         if (cached) {
-          if (cached.isAdmin) {
-            setRole('admin')
-            return
-          }
-
-
           setRole('customer')
         }
 
@@ -120,12 +113,9 @@ export default function TabsLayout() {
           return
         }
 
-        if (fresh.isAdmin) {
-          setRole('admin')
-        } else {
-          // Chef accounts use the Customer app normally; management lives in chef-app.
-          setRole('customer')
-        }
+        // Admin management is handled by the standalone admin-app.
+        // Chef accounts use the Customer app normally; management lives in chef-app.
+        setRole('customer')
       } catch (e) {
         if (!isCurrentLoad()) return
 
@@ -169,12 +159,6 @@ export default function TabsLayout() {
 
   if (role === 'unauth') {
     return <Redirect href="/login" />
-  }
-
-  if (role === 'admin') {
-    return (
-      <Redirect href="/admin/all-users" />
-    )
   }
 
 

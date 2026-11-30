@@ -80,7 +80,6 @@ export type StoredUser = {
   activeAddress?: ActiveAddress | null;
   savedAddresses?: SavedAddress[];
   isChef?: boolean;
-  isAdmin?: boolean;
 };
 
 /**

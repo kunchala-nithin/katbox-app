@@ -521,15 +521,15 @@ router.post("/admin/clerk-login", async (req, res) => {
     }
 
     const user: any = clerkUser || emailUser;
-    if (!user || user.isAdmin !== true) {
-      return res.status(403).json({ success: false, code: "ADMIN_ACCESS_REQUIRED", message: "This Google account is not authorized for KatBox Admin." });
+    if (!user) {
+      return res.status(403).json({ success: false, code: "ADMIN_ACCESS_REQUIRED", message: "This Google account is not registered with KatBox." });
     }
 
     if (user.clerkId && user.clerkId !== identity.clerkId) {
-      return res.status(409).json({ success: false, code: "CLERK_ACCOUNT_MISMATCH", message: "This KatBox Admin account is linked to a different Google identity." });
+      return res.status(409).json({ success: false, code: "CLERK_ACCOUNT_MISMATCH", message: "This KatBox account is linked to a different Google identity." });
     }
     if (normalizeEmail(user.email) !== identity.email) {
-      return res.status(409).json({ success: false, code: "ADMIN_EMAIL_MISMATCH", message: "The verified Google email does not match this Admin account." });
+      return res.status(409).json({ success: false, code: "ADMIN_EMAIL_MISMATCH", message: "The verified Google email does not match this KatBox account." });
     }
 
     if (!user.clerkId) { user.clerkId = identity.clerkId; await user.save(); }

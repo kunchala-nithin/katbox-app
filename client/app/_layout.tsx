@@ -132,8 +132,8 @@ function InitialLayout() {
    *
    * We use the Katbox user saved in authStorage.
    *
-   * Admin:
-   *     /admin/all-users
+   * All authenticated accounts use the Customer Home route.
+   * Admin management is available only in the standalone Admin app.
    *
    * Chef accounts use the Customer app like customers.
    * Chef management is available only in the standalone Chef app.
@@ -158,15 +158,7 @@ function InitialLayout() {
         id: user.id,
         name: user.name,
         isChef: user.isChef,
-        isAdmin: user.isAdmin,
       })
-
-      /*
-       * Admin gets priority if somehow both flags are true.
-       */
-      if (user.isAdmin) {
-        return '/admin/all-users'
-      }
 
       return '/(tabs)/Home'
     } catch (error) {
@@ -574,7 +566,6 @@ function InitialLayout() {
      */
     const inTabs = currentSegment === '(tabs)'
     const inScreens = currentSegment === 'screens'
-    const inAdmin = currentSegment === 'admin'
 
     /*
      * Public routes.
@@ -615,8 +606,7 @@ function InitialLayout() {
       !isAuthenticated &&
       !loginTransitionRef.current &&
       (inTabs ||
-        inScreens ||
-        inAdmin)
+        inScreens)
     ) {
       console.log(
         '🔒 User is unauthenticated. Redirecting to login.'
@@ -745,12 +735,6 @@ function InitialLayout() {
         }}
       />
 
-      <Stack.Screen
-        name="admin"
-        options={{
-          headerShown: false,
-        }}
-      />
       </Stack>
     </>
   )
