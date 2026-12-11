@@ -1,5 +1,5 @@
 import { getFirebaseMessaging } from "../config/firebaseAdmin";
-import FCMDevice, { FCMDeviceRole } from "../models/FCMDevices";
+import FCMDevice, { FCMDeviceRole } from "../models/FCMDevice";
 
 export interface FCMNotificationPayload {
   title: string;

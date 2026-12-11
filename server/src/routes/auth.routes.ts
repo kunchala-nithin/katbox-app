@@ -9,7 +9,7 @@ import User, {
   ISavedAddress,
   IActiveAddress,
 } from "../models/User";
-import FCMDevice from "../models/FCMDevices";
+import FCMDevice from "../models/FCMDevice";
 import NotificationOutbox from "../models/NotificationOutbox";
 import OrderAlarmSchedule from "../models/OrderAlarmSchedule";
 // ✅ NEW: Chef model import — needed to join Chef.orderHistory for chef users
@@ -523,6 +523,16 @@ router.post("/admin/clerk-login", async (req, res) => {
     const user: any = clerkUser || emailUser;
     if (!user) {
       return res.status(403).json({ success: false, code: "ADMIN_ACCESS_REQUIRED", message: "This Google account is not registered with KatBox." });
+    }
+
+    // Only an account explicitly approved as an admin in MongoDB may
+    // receive an Admin JWT. This check happens before linking the Clerk ID.
+    if (user.isAdmin !== true) {
+      return res.status(403).json({
+        success: false,
+        code: "ADMIN_ACCESS_REQUIRED",
+        message: "You are not authorized to access KatBox Admin.",
+      });
     }
 
     if (user.clerkId && user.clerkId !== identity.clerkId) {

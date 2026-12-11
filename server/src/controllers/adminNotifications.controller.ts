@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import mongoose from "mongoose";
 import cloudinary from "../config/cloudinary";
 import User from "../models/User";
-import FCMDevice from "../models/FCMDevices";
+import FCMDevice from "../models/FCMDevice";
 import UserNotification, { NotificationDestination } from "../models/UserNotification";
 import { getFirebaseMessaging } from "../config/firebaseAdmin";
 import type { AuthRequest } from "../middleware/auth.middleware";

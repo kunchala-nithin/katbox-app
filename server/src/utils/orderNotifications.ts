@@ -1,4 +1,4 @@
-import FCMDevice from "../models/FCMDevices";
+import FCMDevice from "../models/FCMDevice";
 import Order from "../models/Orders";
 import OrderAlarmSchedule from "../models/OrderAlarmSchedule";
 import NotificationOutbox from "../models/NotificationOutbox";
