@@ -749,6 +749,11 @@ function Dashboard({ apiToken }: { apiToken: string | null }) {
         </div>
       </section>
 
+      {/* Temporary Tailwind verification — remove after confirming the green style appears. */}
+      <div className="bg-green-700 text-white p-4 rounded-xl">
+        Tailwind CSS is working!
+      </div>
+
       <div className="section-title-row">
         <div>
           <h2>Platform overview</h2>
