@@ -24,6 +24,14 @@ import {
   Activity,
 } from 'lucide-react'
 import './App.css'
+import AnalyticsPage from './pages/Analytics'
+import AllUsersPage from './pages/AllUsers'
+import AllChefsPage from './pages/AllChefs'
+import AllOrdersPage from './pages/AllOrders'
+import BannersPage from './pages/Banners'
+import MessagesPage from './pages/Messages'
+import NotificationsPage from './pages/Notifications'
+import SettingsPage from './pages/Settings'
 
 type AdminUser = {
   _id?: string
@@ -599,11 +607,15 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
             </div>
           </div>
 
-          {activePage === 'Dashboard' ? (
-            <Dashboard apiToken={apiToken} />
-          ) : (
-            <SectionPlaceholder page={activePage} />
-          )}
+          {activePage === 'Dashboard' ? <Dashboard apiToken={apiToken} /> : null}
+          {activePage === 'Analytics' ? <AnalyticsPage apiToken={apiToken} /> : null}
+          {activePage === 'All Users' ? <AllUsersPage apiToken={apiToken} adminUser={adminUser} /> : null}
+          {activePage === 'All Chefs' ? <AllChefsPage apiToken={apiToken} /> : null}
+          {activePage === 'All Orders' ? <AllOrdersPage apiToken={apiToken} /> : null}
+          {activePage === 'Banners' ? <BannersPage apiToken={apiToken} /> : null}
+          {activePage === 'Messages' ? <MessagesPage apiToken={apiToken} /> : null}
+          {activePage === 'Notifications' ? <NotificationsPage apiToken={apiToken} /> : null}
+          {activePage === 'Settings' ? <SettingsPage apiToken={apiToken} adminUser={adminUser} /> : null}
 
           <footer className="page-footer">
             <span>© {new Date().getFullYear()} KatBox. All rights reserved.</span>
@@ -749,11 +761,6 @@ function Dashboard({ apiToken }: { apiToken: string | null }) {
         </div>
       </section>
 
-      {/* Temporary Tailwind verification — remove after confirming the green style appears. */}
-      <div className="bg-green-700 text-white p-4 rounded-xl">
-        Tailwind CSS is working!
-      </div>
-
       <div className="section-title-row">
         <div>
           <h2>Platform overview</h2>
@@ -881,61 +888,6 @@ function QuickLink({
       </div>
       <ArrowUpRight size={16} className="quick-link-arrow" />
     </div>
-  )
-}
-
-function SectionPlaceholder({ page }: { page: Page }) {
-  const sectionInfo: Record<Page, { title: string; description: string }> = {
-    Dashboard: { title: '', description: '' },
-    Analytics: {
-      title: 'Business analytics',
-      description: 'Revenue, order trends, commissions and marketplace performance will be connected here.',
-    },
-    'All Users': {
-      title: 'User management',
-      description: 'The existing user-management features will be rebuilt here, including search, role filters, account details and admin permission safeguards.',
-    },
-    'All Chefs': {
-      title: 'Chef management',
-      description: 'Chef onboarding, account status, blocking, editing and coupon management will be rebuilt here.',
-    },
-    'All Orders': {
-      title: 'Order management',
-      description: 'Order lists, status controls, scheduled orders, refunds and live updates will be rebuilt here.',
-    },
-    Banners: {
-      title: 'Banner management',
-      description: 'Create, edit, reorder, activate and delete promotional banners with image uploads.',
-    },
-    Messages: {
-      title: 'Messages and enquiries',
-      description: 'Review customer and chef enquiries, newsletter messages and read status.',
-    },
-    Notifications: {
-      title: 'Notification center',
-      description: 'Choose recipients, upload notification images and send platform notifications.',
-    },
-    Settings: {
-      title: 'Admin settings',
-      description: 'Administrator profile, account preferences and platform configuration.',
-    },
-  }
-
-  const info = sectionInfo[page]
-
-  return (
-    <section className="panel section-placeholder">
-      <div className="placeholder-symbol">
-        <Settings size={27} />
-      </div>
-      <span className="placeholder-kicker">{page.toUpperCase()}</span>
-      <h2>{info.title}</h2>
-      <p>{info.description}</p>
-      <div className="implementation-note">
-        <span className="implementation-dot" />
-        UI foundation ready — backend integration is the next step.
-      </div>
-    </section>
   )
 }
 
