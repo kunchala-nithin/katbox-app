@@ -600,7 +600,7 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
           </div>
 
           {activePage === 'Dashboard' ? (
-            <Dashboard />
+            <Dashboard apiToken={apiToken} />
           ) : (
             <SectionPlaceholder page={activePage} />
           )}
@@ -615,33 +615,112 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
   )
 }
 
-function Dashboard() {
+function Dashboard({ apiToken }: { apiToken: string | null }) {
+  const [dashboardData, setDashboardData] = useState<{
+    revenue: number
+    orders: number
+    users: number
+    chefs: number
+  } | null>(null)
+  const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [dashboardError, setDashboardError] = useState('')
+
+  useEffect(() => {
+    if (!apiToken) return
+    let cancelled = false
+
+    const loadDashboard = async () => {
+      setDashboardLoading(true)
+      setDashboardError('')
+      const apiBaseUrl = (import.meta.env.VITE_API_URL || 'https://katbox-app.onrender.com').replace(/\/+$/, '')
+      const headers = { Authorization: `Bearer ${apiToken}` }
+
+      try {
+        const [ordersResponse, usersResponse, chefsResponse] = await Promise.all([
+          fetch(`${apiBaseUrl}/api/orders/all`, { headers }),
+          fetch(`${apiBaseUrl}/auth/admin/users`, { headers }),
+          fetch(`${apiBaseUrl}/api/chefs/admin/all`, { headers }),
+        ])
+
+        const [ordersResult, usersResult, chefsResult] = await Promise.all([
+          ordersResponse.json(),
+          usersResponse.json(),
+          chefsResponse.json(),
+        ])
+
+        const failed = [
+          { response: ordersResponse, result: ordersResult },
+          { response: usersResponse, result: usersResult },
+          { response: chefsResponse, result: chefsResult },
+        ].find(({ response, result }) => !response.ok || result?.success !== true)
+
+        if (failed) {
+          throw new Error(failed.result?.message || `Dashboard API request failed (${failed.response.status}).`)
+        }
+
+        const orders = Array.isArray(ordersResult.orders) ? ordersResult.orders : []
+        const users = Array.isArray(usersResult.users) ? usersResult.users : []
+        const chefs = Array.isArray(chefsResult.chefs) ? chefsResult.chefs : []
+
+        const revenue = orders.reduce((sum: number, order: any) => {
+          const amount = Number(order.totalAmount)
+          return sum + (Number.isFinite(amount) ? amount : 0)
+        }, 0)
+
+        if (!cancelled) {
+          setDashboardData({
+            revenue,
+            orders: typeof ordersResult.count === 'number' ? ordersResult.count : orders.length,
+            users: typeof usersResult.total === 'number' ? usersResult.total : users.length,
+            chefs: chefs.filter((chef: any) => chef.userIsChef !== false).length,
+          })
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setDashboardError(error instanceof Error ? error.message : 'Unable to load dashboard data.')
+          setDashboardData(null)
+        }
+      } finally {
+        if (!cancelled) setDashboardLoading(false)
+      }
+    }
+
+    void loadDashboard()
+    return () => { cancelled = true }
+  }, [apiToken])
+
+  const formatCurrency = (amount: number) => new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(amount)
+
   const metrics = [
     {
       title: 'Total Revenue',
-      value: '—',
-      note: 'Awaiting live data',
+      value: dashboardLoading ? '…' : dashboardData ? formatCurrency(dashboardData.revenue) : '—',
+      note: dashboardLoading ? 'Loading verified orders' : dashboardData ? 'Gross value of paid / verified orders' : 'Data unavailable',
       icon: Wallet,
       color: 'gold',
     },
     {
       title: 'Total Orders',
-      value: '—',
-      note: 'Awaiting live data',
+      value: dashboardLoading ? '…' : dashboardData ? dashboardData.orders.toLocaleString('en-IN') : '—',
+      note: dashboardLoading ? 'Loading orders' : dashboardData ? 'Paid / verified orders' : 'Data unavailable',
       icon: ShoppingBag,
       color: 'green',
     },
     {
       title: 'Registered Users',
-      value: '—',
-      note: 'Awaiting live data',
+      value: dashboardLoading ? '…' : dashboardData ? dashboardData.users.toLocaleString('en-IN') : '—',
+      note: dashboardLoading ? 'Loading user accounts' : dashboardData ? 'All registered accounts' : 'Data unavailable',
       icon: Users,
       color: 'blue',
     },
     {
       title: 'Active Chefs',
-      value: '—',
-      note: 'Awaiting live data',
+      value: dashboardLoading ? '…' : dashboardData ? dashboardData.chefs.toLocaleString('en-IN') : '—',
+      note: dashboardLoading ? 'Loading chef accounts' : dashboardData ? 'Chef profiles with chef access enabled' : 'Data unavailable',
       icon: ChefHat,
       color: 'purple',
     },
@@ -676,7 +755,7 @@ function Dashboard() {
           <p>Your key business metrics</p>
         </div>
         <span className="live-status">
-          <span /> Live data will appear after API connection
+          <span /> {dashboardLoading ? 'Connecting to KatBox API…' : dashboardError ? 'API connection issue' : 'Live data connected'}
         </span>
       </div>
 
@@ -715,10 +794,9 @@ function Dashboard() {
             <div className="chart-placeholder-icon">
               <ChartNoAxesCombined size={27} />
             </div>
-            <strong>Revenue analytics will appear here</strong>
+            <strong>{dashboardError ? 'Unable to load revenue data' : dashboardLoading ? 'Loading revenue data…' : 'Revenue data connected'}</strong>
             <span>
-              Connect the dashboard to your order and payment data to view
-              accurate revenue trends.
+              {dashboardError || (dashboardData ? 'The revenue metric above uses the paid / verified orders returned by the Admin API.' : 'Waiting for the Admin API response.')}
             </span>
           </div>
         </article>
@@ -737,9 +815,9 @@ function Dashboard() {
             <div className="order-empty-icon">
               <ShoppingBag size={25} />
             </div>
-            <strong>No order data loaded</strong>
+            <strong>{dashboardError ? 'Order data unavailable' : dashboardLoading ? 'Loading order data…' : `${dashboardData?.orders ?? 0} paid / verified orders loaded`}</strong>
             <span>
-              Order statistics will be shown after connecting the backend.
+              {dashboardError || 'Order totals are sourced from the protected Admin orders endpoint.'}
             </span>
           </div>
         </article>
