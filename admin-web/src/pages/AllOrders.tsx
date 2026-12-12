@@ -1,17 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, jsonBody } from '../services/api'
-import {
-  Btn,
-  cell,
-  Empty,
-  Loading,
-  Notice,
-  type PageProps,
-  Panel,
-  SearchBox,
-  Status,
-  Table,
-} from './shared'
+import { Empty, Loading, Notice, type PageProps } from './shared'
 
 type AdminUser = {
   _id?: string
@@ -27,9 +16,12 @@ type OrderSchedule = {
   timeSlot?: string
   address?: string
   status?: string
+  latitude?: number | string
+  longitude?: number | string
 }
 
 type OrderRecord = {
+  [key: string]: any
   _id?: string
   orderId?: string
   userId?: string | { _id?: string; id?: string }
@@ -421,55 +413,142 @@ const getPreviewItemTotal = (item: PreviewItem): number | null => {
   return price * (Number.isFinite(quantity) && quantity > 0 ? quantity : 1)
 }
 
+const parseDateParts = (dateStr: string) => {
+  if (!dateStr) return { dayName: 'MON', dayNumber: '17', month: 'JUN', fullString: 'Mon, 17 Jun' }
+  const cleaned = dateStr.includes('–') ? dateStr.split('–')[0].trim() : dateStr.trim()
+  const parts = cleaned.replace(/,/g, '').split(/\s+/)
+  if (parts.length >= 2) {
+    return {
+      dayName: parts[0].substring(0, 3).toUpperCase(),
+      dayNumber: parts[1],
+      month: parts[2] ? parts[2].substring(0, 3).toUpperCase() : 'JUN',
+      fullString: cleaned,
+    }
+  }
+  return { dayName: 'DAY', dayNumber: '1', month: 'JUN', fullString: cleaned }
+}
+
+const spiceRawToLabel = (rawSpice: unknown): string => {
+  const spice = String(rawSpice || '').trim().toLowerCase()
+  if (!spice) return ''
+  if (spice === 'less') return 'Less spicy'
+  if (spice === 'medium') return 'Medium spicy'
+  if (spice === 'very') return 'Very spicy'
+  if (spice === 'noonion') return 'No onion & garlic'
+  return String(rawSpice)
+}
+
+const resolveSpecialInstruction = (order: OrderRecord): { tag: string; label: string; text: string } => {
+  const quick = order.specialInstructions as { spice?: string; noOnionsGarlic?: boolean; notes?: string } | undefined
+  if (quick && (quick.spice || quick.noOnionsGarlic || quick.notes)) {
+    const tag = String(quick.spice || '').trim()
+    let label = spiceRawToLabel(tag)
+    if (quick.noOnionsGarlic && !label.toLowerCase().includes('no onion')) {
+      label = label ? `${label} • No onion & garlic` : 'No onion & garlic'
+    }
+    return { tag, label, text: String(quick.notes || '').trim() }
+  }
+  const legacy = (order.specialInstruction || {}) as { tag?: string; label?: string; text?: string }
+  return {
+    tag: String(legacy.tag || order.specialInstructionTag || '').trim(),
+    label: String(legacy.label || order.specialInstructionLabel || '').trim(),
+    text: String(legacy.text || order.specialInstructionText || '').trim(),
+  }
+}
+
+const formatSpiceLevel = (raw: unknown): string => {
+  const value = String(raw || '').trim().toLowerCase()
+  if (!value) return ''
+  if (value.includes('extra spicy') || value.includes('extra hot') || value.includes('very spicy')) return '🔥 Very spicy'
+  if (value.includes('medium')) return '🌶 Medium spicy'
+  if (value.includes('less spicy') || value.includes('mild') || value.includes('low')) return '🧊 Less spicy'
+  if (value.includes('no onion') || value.includes('noonion') || value.includes('no garlic') || value.includes('onion & garlic') || value.includes('onion and garlic')) return '🚫🧄 No onion & garlic'
+  if (value.includes('spicy') || value.includes('hot')) return '🌶 Spicy'
+  if (value.includes('no spice') || value.includes('none')) return '⚪ No Spice'
+  return String(raw)
+}
+
 type AllOrdersProps = PageProps & { dateFilter?: string }
+
+const orderStatusOptions = [
+  'Accepted',
+  'Preparing',
+  'Prepared & Packing',
+  'Out for Delivery',
+  'Delivered',
+  'Cash Collected',
+  'Cancelled',
+]
+
+const orderFilterTabs = ['All', 'Placed', 'Accepted', 'Preparing', 'Delivered', 'Cancelled'] as const
+
+const money = (value: unknown) =>
+  `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const getStatusTone = (status: string) => {
+  const value = status.toLowerCase()
+  if (value === 'delivered' || value === 'cash collected') return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+  if (value.includes('cancel')) return 'bg-rose-50 text-rose-700 border-rose-200'
+  if (value.includes('prepar') || value.includes('packing')) return 'bg-amber-50 text-amber-700 border-amber-200'
+  if (value.includes('delivery')) return 'bg-blue-50 text-blue-700 border-blue-200'
+  if (value === 'accepted' || value === 'confirmed') return 'bg-indigo-50 text-indigo-700 border-indigo-200'
+  return 'bg-slate-100 text-slate-600 border-slate-200'
+}
+
+const getProgressIndex = (status: string) => {
+  const value = status.toLowerCase()
+  if (value.includes('cancel')) return -1
+  if (value === 'placed') return 0
+  if (value === 'accepted' || value === 'confirmed') return 1
+  if (value === 'preparing') return 2
+  if (value.includes('packing') || value === 'ready') return 3
+  if (value.includes('delivery')) return 4
+  if (value === 'delivered' || value === 'cash collected') return 5
+  return 0
+}
 
 export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps) {
   const [rows, setRows] = useState<OrderRecord[]>([])
   const [usersById, setUsersById] = useState<Map<string, AdminUser>>(new Map())
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [q, setQ] = useState('')
+  const [statusFilter, setStatusFilter] = useState<(typeof orderFilterTabs)[number]>('All')
+  const [selectedOrderId, setSelectedOrderId] = useState('')
   const [previewOrder, setPreviewOrder] = useState<OrderRecord | null>(null)
+  const [previewDay, setPreviewDay] = useState('')
+  const [actionLoading, setActionLoading] = useState(false)
+  const [scheduleDropdown, setScheduleDropdown] = useState('')
+  const [specialExpanded, setSpecialExpanded] = useState(false)
+  const [priceExpanded, setPriceExpanded] = useState(false)
+  const [refundBusy, setRefundBusy] = useState(false)
 
   const load = useCallback(async () => {
     setBusy(true)
     setError('')
-
     const [ordersResult, usersResult] = await Promise.allSettled([
       apiRequest<{ orders?: OrderRecord[] }>('/api/orders/all', apiToken),
       apiRequest<{ users?: AdminUser[] }>('/auth/admin/users', apiToken),
     ])
 
     if (ordersResult.status === 'fulfilled') {
-      const orders = Array.isArray(ordersResult.value.orders)
-        ? ordersResult.value.orders
-        : []
-      setRows(orders)
+      setRows(Array.isArray(ordersResult.value.orders) ? ordersResult.value.orders : [])
     } else {
       setRows([])
-      setError(
-        ordersResult.reason instanceof Error
-          ? ordersResult.reason.message
-          : 'Failed to load orders.',
-      )
+      setError(ordersResult.reason instanceof Error ? ordersResult.reason.message : 'Failed to load orders.')
     }
 
     if (usersResult.status === 'fulfilled') {
-      const users = Array.isArray(usersResult.value.users)
-        ? usersResult.value.users
-        : []
       const lookup = new Map<string, AdminUser>()
-      users.forEach((user) => {
+      ;(usersResult.value.users || []).forEach((user) => {
         const id = String(user._id || user.id || '')
         if (id) lookup.set(id, user)
       })
       setUsersById(lookup)
     } else {
-      // The order's stored userName remains available as a fallback if the
-      // account lookup endpoint is temporarily unavailable.
       setUsersById(new Map())
     }
-
     setBusy(false)
   }, [apiToken])
 
@@ -491,339 +570,617 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
         if (localOrderDate !== dateFilter) return false
       }
 
+      const status = String(order.orderStatus || 'Placed')
+      if (statusFilter !== 'All') {
+        if (statusFilter === 'Preparing') {
+          if (!['preparing', 'prepared & packing', 'ready'].includes(status.toLowerCase())) return false
+        } else if (status.toLowerCase() !== statusFilter.toLowerCase()) {
+          return false
+        }
+      }
+
       if (!query) return true
-
-      const searchableValues = [
-        order.orderId,
-        order._id,
-        getOrderCustomerName(order, usersById),
-        getOrderCustomerContact(order, usersById),
-        getChefName(order),
-        getChefPhone(order),
-        getDeliveryLocation(order),
-        getDeliveryTime(order),
-        getServiceType(order),
-        order.orderStatus,
+      const searchable = [
+        order.orderId, order._id, getOrderCustomerName(order, usersById),
+        getOrderCustomerContact(order, usersById), getChefName(order), getChefPhone(order),
+        getDeliveryLocation(order), getDeliveryTime(order), getServiceType(order),
+        order.menuName, order.orderStatus,
       ]
-      return searchableValues.some((value) =>
-        String(value || '').toLowerCase().includes(query),
-      )
+      return searchable.some((value) => String(value || '').toLowerCase().includes(query))
     })
-  }, [rows, usersById, q, dateFilter])
+  }, [rows, usersById, q, dateFilter, statusFilter])
 
-  const change = async (order: OrderRecord, status: string) => {
-    const orderIdentifier = order.orderId || order._id
-    if (!orderIdentifier) {
-      setError('This order does not have a valid order ID.')
+  useEffect(() => {
+    if (!shown.length) {
+      setSelectedOrderId('')
       return
     }
+    if (!shown.some((order) => String(order.orderId || order._id) === selectedOrderId)) {
+      setSelectedOrderId(String(shown[0].orderId || shown[0]._id || ''))
+    }
+  }, [shown, selectedOrderId])
 
+  const activeOrder = shown.find((order) => String(order.orderId || order._id) === selectedOrderId) || shown[0] || null
+  const status = String(activeOrder?.orderStatus || 'Placed')
+  const statusIndex = getProgressIndex(status)
+  const service = activeOrder ? getServiceType(activeOrder) : ''
+  const total = Number(activeOrder?.totalAmount || 0)
+  const subtotal = Number(activeOrder?.subtotal ?? total)
+  const advancePaid = Number(activeOrder?.advancePaidAmount || 0)
+  const balanceDue = Number(activeOrder?.balanceAmountToCollect ?? Math.max(0, total - advancePaid))
+  const deliveryFee = Number(activeOrder?.deliveryPrice || 0)
+  const discount = Number(activeOrder?.discount || 0)
+  const commission = Number(activeOrder?.commissionAmount || 0)
+  const commissionRate = Number(activeOrder?.commissionRate || 0)
+  const netChef = Math.max(0, total - commission)
+  const refundAmount = Number(activeOrder?.refundAmount || 0)
+  const isCancelled = ['cancelled', 'canceled'].includes(status.toLowerCase())
+  const isRefunded = String(activeOrder?.refundStatus || '').toLowerCase() === 'refunded'
+  const isCashCollected =
+    String(activeOrder?.paymentStatus || '').toLowerCase() === 'collected' ||
+    status.toLowerCase().includes('cash collected') ||
+    status.toLowerCase().includes('amount collected')
+
+  const schedules = useMemo(() => {
+    if (!activeOrder) return []
+    const explicit = Array.isArray(activeOrder.deliverySchedules) ? activeOrder.deliverySchedules : []
+    const upcoming = Array.isArray(activeOrder.upcomingDeliveries) ? activeOrder.upcomingDeliveries : []
+    const paused = Array.isArray(activeOrder.pausedDates) ? activeOrder.pausedDates : []
+    const dates = Array.from(new Set([...explicit.map((item: any) => item.date), ...upcoming])).filter(Boolean)
+    return dates.map((date: string) => {
+      const match = explicit.find((item: any) => item.date === date)
+      const isPaused = paused.includes(date) || match?.status === 'Paused'
+      return {
+        date,
+        status: isPaused ? 'Paused' : String(match?.status || 'Scheduled'),
+        timeSlot: String(match?.timeSlot || activeOrder.deliveryTimeSlot || ''),
+        address: String(match?.address || activeOrder.addressDetails || activeOrder.deliveryAddress || ''),
+        latitude: match?.latitude ?? activeOrder.latitude,
+        longitude: match?.longitude ?? activeOrder.longitude,
+      }
+    })
+  }, [activeOrder])
+
+  const mealBoxDays = useMemo(() => {
+    const selections = parseStoredValue(activeOrder?.selections)
+    if (!selections || Array.isArray(selections) || typeof selections !== 'object') return []
+    return Object.keys(selections).filter((key) => key !== 'pausedDates')
+  }, [activeOrder])
+
+  const updateOrderStatus = async (newStatus: string) => {
+    if (!activeOrder) return
+    const id = activeOrder.orderId || activeOrder._id
+    if (!id) return setError('This order does not have a valid order ID.')
+    setActionLoading(true)
+    setError('')
+    setNotice('')
     try {
-      await apiRequest(
-        `/api/orders/${orderIdentifier}/status`,
-        apiToken,
-        jsonBody('PATCH', { status }),
-      )
-      await load()
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Could not update order status.',
-      )
+      await apiRequest(`/api/orders/${id}/status`, apiToken, jsonBody('PATCH', { status: newStatus }))
+      setRows((previous) => previous.map((order) =>
+        String(order.orderId || order._id) === String(id) ? { ...order, orderStatus: newStatus } : order,
+      ))
+      setNotice(`Order status updated to ${newStatus}.`)
+      setScheduleDropdown('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update order status.')
+    } finally {
+      setActionLoading(false)
     }
   }
 
-  const refund = async (order: OrderRecord) => {
-    const currentStatus = String(order.orderStatus || '').toLowerCase()
-    if (currentStatus !== 'cancelled' && currentStatus !== 'canceled') {
-      setError('Refunds can only be marked processed for cancelled orders.')
+  const updateScheduleStatus = async (dateStr: string, newStatus: string) => {
+    if (!activeOrder) return
+    const id = activeOrder.orderId || activeOrder._id
+    if (!id) return
+    setActionLoading(true)
+    setError('')
+    try {
+      const result = await apiRequest<{ order?: OrderRecord }>(
+        `/api/orders/${id}/schedule-status`,
+        apiToken,
+        jsonBody('PATCH', { dateStr, status: newStatus }),
+      )
+      if (result.order) {
+        setRows((previous) => previous.map((order) =>
+          String(order.orderId || order._id) === String(id) ? { ...order, ...result.order } : order,
+        ))
+      } else {
+        await load()
+      }
+      setNotice(`${dateStr} schedule updated to ${newStatus}.`)
+      setScheduleDropdown('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update delivery schedule.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const processRefund = async () => {
+    if (!activeOrder) return
+    const id = activeOrder.orderId || activeOrder._id
+    if (!id) return
+    if (!isCancelled) {
+      setError('Refunds can only be processed for cancelled orders.')
       return
     }
-
-    if (Number(order.refundAmount || 0) <= 0) {
+    if (refundAmount <= 0) {
       setError('There is no refund amount due for this order.')
       return
     }
+    if (!window.confirm(`Confirm that ₹${refundAmount.toLocaleString('en-IN')} has already been refunded to the customer. This records the refund as processed.`)) return
 
-    const amount = Number(order.refundAmount || 0)
-    if (!window.confirm(
-      `Confirm that ₹${amount.toLocaleString('en-IN')} has already been refunded to the customer. This only records the refund as processed.`,
-    )) return
-
-    const orderIdentifier = order.orderId || order._id
-    if (!orderIdentifier) {
-      setError('This order does not have a valid order ID.')
-      return
-    }
-
+    setRefundBusy(true)
+    setError('')
     try {
-      await apiRequest(
-        `/api/orders/${orderIdentifier}/refund`,
+      const result = await apiRequest<{ order?: OrderRecord }>(
+        `/api/orders/${id}/refund`,
         apiToken,
         jsonBody('PATCH'),
       )
-      await load()
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Could not update refund status.',
-      )
+      if (result.order) {
+        setRows((previous) => previous.map((order) =>
+          String(order.orderId || order._id) === String(id) ? { ...order, ...result.order } : order,
+        ))
+      } else {
+        await load()
+      }
+      setNotice('Refund marked as processed.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not process refund.')
+    } finally {
+      setRefundBusy(false)
     }
   }
 
-  return (
-    <Panel
-      title="Order operations"
-      subtitle="Monitor orders, customer and chef details, delivery information, status and refunds."
-    >
-      <div className="mb-4 flex flex-wrap gap-3">
-        <SearchBox
-          value={q}
-          onChange={setQ}
-          placeholder="Search order, customer, chef, phone, location or status"
-        />
-        <Btn onClick={() => void load()}>Refresh</Btn>
-      </div>
-      {dateFilter && (
-        <p className="mb-3 text-xs text-[#68766c]">
-          Showing orders placed on {new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          })}.
-        </p>
-      )}
+  const openPreview = (order: OrderRecord, day = '') => {
+    const days = (() => {
+      const value = parseStoredValue(order.selections)
+      return value && !Array.isArray(value) && typeof value === 'object'
+        ? Object.keys(value).filter((key) => key !== 'pausedDates')
+        : []
+    })()
+    setPreviewDay(day || days[0] || '')
+    setPreviewOrder(order)
+  }
 
+  const openMap = (address: string, latitude?: unknown, longitude?: unknown) => {
+    const lat = Number(latitude)
+    const lng = Number(longitude)
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)
+    const target = hasCoords
+      ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+    if (!address && !hasCoords) {
+      setError('Delivery location is not available for this order.')
+      return
+    }
+    window.open(target, '_blank', 'noopener,noreferrer')
+  }
+
+  const customerName = activeOrder ? getOrderCustomerName(activeOrder, usersById) : ''
+  const customerPhone = activeOrder ? getOrderCustomerContact(activeOrder, usersById) : ''
+  const chefName = activeOrder ? getChefName(activeOrder) : ''
+  const chefPhone = activeOrder ? getChefPhone(activeOrder) : ''
+  const deliveryAddress = activeOrder ? getDeliveryLocation(activeOrder) : ''
+  const deliveryTime = activeOrder ? getDeliveryTime(activeOrder) : ''
+  const specialInstruction = resolveSpecialInstruction(activeOrder || {})
+
+  return (
+    <div className="space-y-5">
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#0f172a] via-[#1e293b] to-[#0f172a] p-5 text-white shadow-lg sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold tracking-[1.5px] text-blue-300">
+              <span className="h-2 w-2 rounded-full bg-blue-400 shadow-[0_0_0_4px_rgba(59,130,246,.15)]" />
+              ADMIN OVERSIGHT COMMAND
+            </div>
+            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">Platform Orders</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Monitoring <strong className="text-blue-300">{rows.length}</strong> total system orders in real time
+            </p>
+          </div>
+          <button onClick={() => void load()} className="rounded-xl border border-white/10 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/15">
+            ↻ Refresh
+          </button>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-3">
+          <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+            <span className="text-blue-300">⌕</span>
+            <input
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Search order ID, customer, chef, phone..."
+              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+            />
+            {q && <button onClick={() => setQ('')} className="text-slate-400 hover:text-white">✕</button>}
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {orderFilterTabs.map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setStatusFilter(tab)}
+                className={`shrink-0 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
+                  statusFilter === tab
+                    ? 'border-blue-400 bg-blue-500 text-white shadow-lg shadow-blue-950/30'
+                    : 'border-white/10 bg-white/[0.06] text-slate-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {tab}
+                <span className="ml-2 opacity-70">
+                  {tab === 'All'
+                    ? rows.length
+                    : rows.filter((order) => String(order.orderStatus || 'Placed').toLowerCase() === tab.toLowerCase()).length}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {dateFilter && (
+        <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800">
+          Showing orders placed on {new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
+        </div>
+      )}
       {error && <Notice error>{error}</Notice>}
+      {notice && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{notice}</div>}
 
       {busy ? (
         <Loading />
       ) : !shown.length ? (
         <Empty />
       ) : (
-        <Table
-          headers={[
-            'Order',
-            'Customer',
-            'Chef',
-            'Delivery location',
-            'Delivery time',
-            'Service type',
-            'Items preview',
-            'Amount',
-            'Status',
-            'Update status',
-            'Refund',
-          ]}
-        >
-          {shown.map((order) => {
-            const customerName = getOrderCustomerName(order, usersById)
-            const customerContact = getOrderCustomerContact(order, usersById)
-            const chefName = getChefName(order)
-            const chefPhone = getChefPhone(order)
-            const deliveryLocation = getDeliveryLocation(order)
-            const deliveryTime = getDeliveryTime(order)
-            const status = order.orderStatus || 'Placed'
-            const refunded = String(order.refundStatus || '').toLowerCase() === 'refunded'
-
-            return (
-              <tr key={order._id || order.orderId}>
-                <td className={cell}>
-                  <strong>{order.orderId || order._id || '—'}</strong>
-                  <div className="text-xs text-[#8a958c]">
-                    {order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN') : ''}
-                  </div>
-                </td>
-                <td className={cell}>
-                  <strong className="block">{customerName}</strong>
-                  {customerContact && (
-                    <span className="mt-0.5 block text-xs text-[#8a958c]">{customerContact}</span>
-                  )}
-                </td>
-                <td className={cell}>
-                  <strong className="block">{chefName}</strong>
-                  <span className="mt-0.5 block whitespace-nowrap text-xs text-[#8a958c]">
-                    {chefPhone}
-                  </span>
-                </td>
-                <td className={cell}>
-                  <span className="block min-w-[180px] max-w-[260px] whitespace-normal text-xs leading-5 text-[#435248]">
-                    {deliveryLocation}
-                  </span>
-                </td>
-                <td className={cell}>
-                  <span className="block min-w-[130px] whitespace-normal text-xs leading-5 text-[#435248]">
-                    {deliveryTime}
-                  </span>
-                </td>
-                <td className={cell}>
-                  <span className="inline-flex rounded-full bg-[#eef4ed] px-2.5 py-1 text-xs font-semibold text-[#315642]">
-                    {getServiceType(order)}
-                  </span>
-                </td>
-                <td className={cell}>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewOrder(order)}
-                    className="inline-flex items-center rounded-lg border border-[#d8e4d9] bg-[#f5f8f4] px-3 py-2 text-xs font-bold text-[#315642] transition hover:border-[#9bb9a1] hover:bg-[#edf4ec]"
-                  >
-                    Preview items
-                  </button>
-                </td>
-                <td className={cell}>
-                  ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
-                </td>
-                <td className={cell}>
-                  <Status>{status}</Status>
-                </td>
-                <td className={cell}>
-                  <select
-                    value={status}
-                    onChange={(event) => void change(order, event.target.value)}
-                    className="max-w-[175px] rounded-lg border border-[#dfe5dc] px-2 py-2 text-xs"
-                  >
-                    {[
-                      'Placed',
-                      'Confirmed',
-                      'Accepted',
-                      'Preparing',
-                      'Prepared & Packing',
-                      'Ready',
-                      'Out for Delivery',
-                      'Delivered',
-                      'Cancelled',
-                    ].map((value) => (
-                      <option key={value} value={value}>{value}</option>
-                    ))}
-                  </select>
-                </td>
-                <td className={cell}>
-                  <Btn red onClick={() => void refund(order)} disabled={refunded}>
-                    {refunded ? 'Refunded' : 'Mark refund processed'}
-                  </Btn>
-                </td>
-              </tr>
-            )
-          })}
-        </Table>
-      )}
-
-      {previewOrder && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#10251b]/55 p-4 backdrop-blur-sm"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPreviewOrder(null)
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="order-items-preview-title"
-            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#e2e9e1] bg-white shadow-2xl"
-          >
-            <header className="flex items-start justify-between gap-4 border-b border-[#edf1eb] px-5 py-4 sm:px-6">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(300px,0.78fr)_minmax(0,1.6fr)]">
+          <aside className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-[1.5px] text-[#8a9a8b]">
-                  {getServiceType(previewOrder)} order
-                </p>
-                <h2 id="order-items-preview-title" className="mt-1 text-lg font-extrabold text-[#203d2e]">
-                  Customer ordered items
-                </h2>
-                <p className="mt-1 text-xs text-[#7a887d]">
-                  {previewOrder.orderId || previewOrder._id || 'Order'} · {getOrderCustomerName(previewOrder, usersById)}
-                </p>
+                <h3 className="text-sm font-black text-slate-800">Orders queue</h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">{shown.length} matching orders</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewOrder(null)}
-                aria-label="Close item preview"
-                className="rounded-lg border border-[#e4eae2] px-3 py-2 text-sm font-semibold text-[#526457] hover:bg-[#f5f8f4]"
-              >
-                Close
-              </button>
-            </header>
-            <div className="overflow-y-auto px-5 py-5 sm:px-6">
-              {getPreviewSections(previewOrder).length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#dce5dc] bg-[#f8faf7] px-5 py-10 text-center">
-                  <p className="text-sm font-bold text-[#415447]">No item details available</p>
-                  <p className="mt-1 text-xs text-[#829087]">
-                    This order does not contain a readable items, selections or add-ons list.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {getPreviewSections(previewOrder).map((section, sectionIndex) => (
-                    <section key={`${section.title}-${sectionIndex}`} className="overflow-hidden rounded-xl border border-[#e6ece4]">
-                      <div className="flex items-center justify-between bg-[#f5f8f3] px-4 py-3">
-                        <h3 className="text-sm font-extrabold text-[#294936]">{section.title}</h3>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#627568]">
-                          {section.items.length} {section.items.length === 1 ? 'item' : 'items'}
-                        </span>
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{shown.length}</span>
+            </div>
+            <div className="max-h-[900px] divide-y divide-slate-100 overflow-y-auto">
+              {shown.map((order) => {
+                const id = String(order.orderId || order._id || '')
+                const active = id === String(activeOrder?.orderId || activeOrder?._id || '')
+                const orderStatus = String(order.orderStatus || 'Placed')
+                return (
+                  <button
+                    key={id}
+                    onClick={() => {
+                      setSelectedOrderId(id)
+                      setSpecialExpanded(false)
+                      setPriceExpanded(false)
+                    }}
+                    className={`block w-full px-4 py-4 text-left transition hover:bg-slate-50 ${active ? 'border-l-4 border-blue-500 bg-blue-50/70 pl-3' : 'border-l-4 border-transparent'}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="truncate text-xs font-black text-slate-800">{order.orderId || order._id}</span>
+                      <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-extrabold ${getStatusTone(orderStatus)}`}>{orderStatus}</span>
+                    </div>
+                    <p className="mt-2 truncate text-sm font-bold text-slate-700">{getOrderCustomerName(order, usersById)}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span>{getServiceType(order)}</span>
+                      <span>•</span>
+                      <span>{order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</span>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] text-slate-500">{getChefName(order)}</span>
+                      <strong className="shrink-0 text-sm text-slate-900">{money(order.totalAmount)}</strong>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+
+          {activeOrder && (
+            <main className="min-w-0 space-y-4">
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-[1.4px] text-blue-600">Order overview</p>
+                      <h3 className="mt-1 text-xl font-black text-slate-900">{activeOrder.orderId || activeOrder._id}</h3>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Placed {activeOrder.createdAt ? new Date(activeOrder.createdAt).toLocaleString('en-IN') : '—'}
+                      </p>
+                    </div>
+                    <span className={`rounded-full border px-3 py-1.5 text-xs font-extrabold ${getStatusTone(status)}`}>{status}</span>
+                  </div>
+
+                  {status.toLowerCase() === 'placed' && activeOrder.isAdvanceVerified !== false && (
+                    <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                      <span className="text-lg">◷</span>
+                      <div>
+                        <p className="text-sm font-extrabold">Awaiting chef acceptance</p>
+                        <p className="mt-0.5 text-xs text-amber-800">Admin can override the order status using the control below.</p>
                       </div>
-                      <div className="divide-y divide-[#edf1eb] px-4">
-                        {section.items.map((item, itemIndex) => {
-                          const itemTotal = getPreviewItemTotal(item)
+                    </div>
+                  )}
+
+                  {statusIndex > 0 && !isCancelled && (
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between gap-1">
+                        {['Accepted', 'Prep', 'Packing', 'Delivery', 'Completed'].map((stage, index) => {
+                          const active = statusIndex >= index + 1
                           return (
-                            <div key={`${item.name}-${itemIndex}`} className="flex items-center gap-3 py-3">
-                              {item.image ? (
-                                <img
-                                  src={item.image}
-                                  alt=""
-                                  className="h-12 w-12 shrink-0 rounded-lg border border-[#edf1eb] object-cover"
-                                  onError={(event) => {
-                                    event.currentTarget.style.visibility = 'hidden'
-                                  }}
-                                />
-                              ) : (
-                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#f1f5ef] text-lg">
-                                  🍽️
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-bold text-[#304538]">{item.name}</p>
-                                {item.details && (
-                                  <p className="mt-0.5 text-xs text-[#829087]">{item.details}</p>
-                                )}
-                                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#7d8a80]">
-                                  <span>Qty: {item.quantity || 1}</span>
-                                  {item.selectedQtyConfig && <span>· {item.selectedQtyConfig}</span>}
-                                  {item.isExtra && (
-                                    <span className="rounded-full bg-[#fff5e5] px-2 py-0.5 font-bold text-[#a66a13]">
-                                      Extra selection
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              {itemTotal !== null && (
-                                <span className="shrink-0 text-xs font-extrabold text-[#315642]">
-                                  ₹{itemTotal.toLocaleString('en-IN')}
-                                </span>
-                              )}
+                            <div key={stage} className="flex min-w-0 flex-1 flex-col items-center">
+                              <span className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-black ${active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-400'}`}>
+                                {active ? '✓' : index + 1}
+                              </span>
+                              <span className={`mt-1 truncate text-[9px] font-bold ${active ? 'text-blue-700' : 'text-slate-400'}`}>{stage}</span>
                             </div>
                           )
                         })}
                       </div>
-                    </section>
-                  ))}
+                      <div className="mt-[-27px] mb-5 h-1 rounded-full bg-slate-100" />
+                    </div>
+                  )}
+
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Admin status override</p>
+                        <p className="mt-1 text-sm font-extrabold text-slate-800">{status}</p>
+                      </div>
+                      <select
+                        value={status}
+                        disabled={actionLoading || isCashCollected}
+                        onChange={(event) => void updateOrderStatus(event.target.value)}
+                        className="min-w-[190px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 outline-none focus:border-blue-400 disabled:opacity-50"
+                      >
+                        {[status, ...orderStatusOptions.filter((item) => item !== status)].map((item) => (
+                          <option key={item} value={item}>{item}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {isCashCollected && (
+                      <p className="mt-2 text-xs font-semibold text-blue-700">Payment settled. Order status controls are locked.</p>
+                    )}
+                  </div>
                 </div>
+
+                <div className="grid gap-3 p-5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Customer</p>
+                    <p className="mt-2 text-sm font-extrabold text-slate-800">{customerName}</p>
+                    <p className="mt-1 text-xs text-slate-500">{customerPhone || 'Phone unavailable'}</p>
+                    {activeOrder.alternatePhone && <p className="mt-1 text-xs text-slate-500">Alt: {activeOrder.alternatePhone}</p>}
+                    {customerPhone && <a href={`tel:${customerPhone}`} className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Call customer</a>}
+                  </div>
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Chef / Kitchen</p>
+                    <p className="mt-2 text-sm font-extrabold text-slate-800">{chefName}</p>
+                    <p className="mt-1 text-xs text-slate-500">{chefPhone}</p>
+                    {chefPhone && <a href={`tel:${chefPhone}`} className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Call chef</a>}
+                  </div>
+                  <div className="rounded-xl border border-slate-100 p-4 sm:col-span-2">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Delivery address</p>
+                    <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">{deliveryAddress}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <span className="text-xs text-slate-500">Delivery: {deliveryTime}</span>
+                      <button onClick={() => openMap(deliveryAddress, activeOrder.latitude, activeOrder.longitude)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Open map ↗</button>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Service type</p>
+                    <p className="mt-2 text-sm font-extrabold text-slate-800">{service}</p>
+                    <p className="mt-1 text-xs text-slate-500">{activeOrder.menuName || activeOrder.durationType || 'Customer order'}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Payment</p>
+                    <p className="mt-2 text-sm font-extrabold text-slate-800">{String(activeOrder.paymentMethod || 'COD').toUpperCase()}</p>
+                    <p className="mt-1 text-xs text-slate-500">Payment status: {activeOrder.paymentStatus || (activeOrder.isAdvanceVerified ? 'Advance verified' : 'Not confirmed')}</p>
+                  </div>
+                </div>
+              </section>
+
+              {service.toLowerCase() === 'mealbox' && schedules.length > 0 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900">Delivery schedules</h3>
+                      <p className="mt-1 text-xs text-slate-500">Per-date delivery status, address and menu preview.</p>
+                    </div>
+                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">{schedules.length} deliveries</span>
+                  </div>
+                  <div className="mt-4 grid gap-3">
+                    {schedules.map((schedule) => (
+                      <div key={schedule.date} className="rounded-xl border border-slate-200 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-extrabold text-slate-800">{schedule.date}</p>
+                            <p className="mt-1 text-xs text-slate-500">{schedule.timeSlot}</p>
+                          </div>
+                          <span className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold ${getStatusTone(schedule.status)}`}>{schedule.status}</span>
+                        </div>
+                        <p className="mt-3 text-xs leading-5 text-slate-600">{schedule.address || 'Delivery address unavailable'}</p>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <button onClick={() => openPreview(activeOrder, (() => {
+                            const day = parseDateParts(schedule.date).dayName.toLowerCase()
+                            return mealBoxDays.find((value) => value.toLowerCase() === day) || mealBoxDays[0] || ''
+                          })())} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700">Menu preview</button>
+                          {schedule.status !== 'Paused' && schedule.status !== 'Delivered' && !isCashCollected && (
+                            <div className="relative">
+                              <button onClick={() => setScheduleDropdown(scheduleDropdown === schedule.date ? '' : schedule.date)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">
+                                Update status ▾
+                              </button>
+                              {scheduleDropdown === schedule.date && (
+                                <div className="absolute left-0 top-full z-20 mt-1 min-w-[190px] rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                                  {['Preparing', 'Prepared & Packing', 'Out for Delivery', 'Delivered'].map((option) => (
+                                    <button key={option} onClick={() => void updateScheduleStatus(schedule.date, option)} className="block w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-blue-50">{option}</button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          <button onClick={() => openMap(schedule.address, schedule.latitude, schedule.longitude)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600">Map ↗</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
               )}
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Customer order items</h3>
+                    <p className="mt-1 text-xs text-slate-500">{service} · preview the actual saved selections</p>
+                  </div>
+                  <button onClick={() => openPreview(activeOrder)} className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700">Preview items</button>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {getPreviewSections(activeOrder).length ? getPreviewSections(activeOrder).map((section) => (
+                    <span key={section.title} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+                      {section.title}: {section.items.length} items
+                    </span>
+                  )) : <span className="text-xs text-slate-400">No saved item details found in this order payload.</span>}
+                </div>
+              </section>
+
+              {specialInstruction.tag || specialInstruction.label || specialInstruction.text ? (
+                <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
+                  <button onClick={() => setSpecialExpanded((value) => !value)} className="flex w-full items-center justify-between text-left">
+                    <span className="text-sm font-extrabold text-blue-900">ⓘ Special instructions</span>
+                    <span className="text-blue-700">{specialExpanded ? '−' : '+'}</span>
+                  </button>
+                  {specialExpanded && (
+                    <div className="mt-3 space-y-2 border-t border-blue-100 pt-3 text-xs text-blue-900">
+                      {specialInstruction.label && <p><strong>Preference:</strong> {formatSpiceLevel(specialInstruction.label)}</p>}
+                      {specialInstruction.text && <p><strong>Description:</strong> {specialInstruction.text}</p>}
+                      {activeOrder.specialInstructions?.noOnionsGarlic && <p><strong>Dietary request:</strong> No onion & garlic</p>}
+                    </div>
+                  )}
+                </section>
+              ) : null}
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <button onClick={() => setPriceExpanded((value) => !value)} className="flex w-full items-center justify-between text-left">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Bill & settlement summary</h3>
+                    <p className="mt-1 text-xs text-slate-500">Payment, advance, balance and chef commission</p>
+                  </div>
+                  <span className="text-lg text-slate-500">{priceExpanded ? '⌃' : '⌄'}</span>
+                </button>
+                {priceExpanded && (
+                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 text-xs">
+                    <div className="flex justify-between gap-3"><span className="text-slate-500">Subtotal</span><strong>{money(subtotal)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-slate-500">Delivery fee</span><strong>{money(deliveryFee)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-slate-500">Discount</span><strong className="text-emerald-700">−{money(discount)}</strong></div>
+                    <div className="flex justify-between gap-3 border-t border-slate-100 pt-3 text-sm"><span className="font-extrabold text-slate-800">Order total</span><strong className="text-slate-900">{money(total)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-slate-500">Advance paid</span><strong>{money(advancePaid)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-slate-500">Balance to collect</span><strong>{money(balanceDue)}</strong></div>
+                    <div className="mt-2 rounded-xl bg-slate-50 p-3">
+                      <div className="flex justify-between gap-3"><span className="text-slate-600">Commission {activeOrder.isCommissionFree ? '(Free)' : `(${Math.round(commissionRate * 100)}%)`}</span><strong>{money(commission)}</strong></div>
+                      <div className="mt-2 flex justify-between gap-3 text-sm"><span className="font-extrabold text-slate-800">Net payable to chef</span><strong className="text-emerald-700">{money(netChef)}</strong></div>
+                      {activeOrder.commissionNote && <p className="mt-2 text-[11px] leading-5 text-slate-500">{activeOrder.commissionNote}</p>}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {isCancelled && refundAmount > 0 && (
+                <section className="rounded-2xl border border-rose-200 bg-rose-50 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-rose-900">Cancellation & refund</h3>
+                      <p className="mt-1 text-xs text-rose-700">Refund due: {money(refundAmount)}</p>
+                      <p className="mt-1 text-xs text-rose-700">Status: {activeOrder.refundStatus || 'Pending'}</p>
+                    </div>
+                    <button disabled={isRefunded || refundBusy} onClick={() => void processRefund()} className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                      {refundBusy ? 'Processing…' : isRefunded ? 'Refund processed' : 'Mark refund processed'}
+                    </button>
+                  </div>
+                </section>
+              )}
+            </main>
+          )}
+        </div>
+      )}
+
+      {previewOrder && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setPreviewOrder(null)
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="admin-order-preview-heading" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <header className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600">{getServiceType(previewOrder)} order</p>
+                <h3 id="admin-order-preview-heading" className="mt-1 text-lg font-black text-slate-900">Customer order preview</h3>
+                <p className="mt-1 text-xs text-slate-500">{previewOrder.orderId || previewOrder._id} · {getOrderCustomerName(previewOrder, usersById)}</p>
+              </div>
+              <button onClick={() => setPreviewOrder(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600">Close ✕</button>
+            </header>
+            {mealBoxDays.length > 0 && getServiceType(previewOrder).toLowerCase() === 'mealbox' && (
+              <div className="flex gap-2 overflow-x-auto border-b border-slate-100 px-5 py-3">
+                {mealBoxDays.map((day) => (
+                  <button key={day} onClick={() => setPreviewDay(day)} className={`shrink-0 rounded-lg px-4 py-2 text-xs font-extrabold ${previewDay === day ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{day}</button>
+                ))}
+              </div>
+            )}
+            <div className="overflow-y-auto p-5">
+              {(() => {
+                const sections = getPreviewSections(previewOrder)
+                const serviceName = getServiceType(previewOrder).toLowerCase()
+                const dayData = parseStoredValue(previewOrder.selections)
+                const visibleSections = serviceName === 'mealbox' && dayData && !Array.isArray(dayData)
+                  ? (() => {
+                      const values = Array.isArray(dayData[previewDay]) ? dayData[previewDay] : []
+                      const grouped = new Map<string, PreviewItem[]>()
+                      values.forEach((item: any) => {
+                        const raw = String(item.section || item.category || (item.type === 'addon' ? "ADD ON'S" : 'MAINS'))
+                        const title = raw.toLowerCase().includes('starter') ? 'STARTERS' : raw.toLowerCase().includes('addon') || raw.toLowerCase().includes('add on') ? "ADD ON'S" : 'MAINS'
+                        if (!grouped.has(title)) grouped.set(title, [])
+                        grouped.get(title)!.push({
+                          name: getItemName(item), image: getItemImage(item),
+                          quantity: item.qty ?? item.quantity ?? 1,
+                          price: item.price, isExtra: item.type === 'addon',
+                        })
+                      })
+                      return Array.from(grouped.entries()).map(([title, items]) => ({ title: `${previewDay} · ${title}`, items }))
+                    })()
+                  : sections
+                return visibleSections.length ? (
+                  <div className="space-y-4">
+                    {visibleSections.map((section, sectionIndex) => (
+                      <section key={`${section.title}-${sectionIndex}`} className="overflow-hidden rounded-xl border border-slate-200">
+                        <div className="flex items-center justify-between bg-slate-50 px-4 py-3">
+                          <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">{section.title}</h4>
+                          <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500">{section.items.length} items</span>
+                        </div>
+                        <div className="divide-y divide-slate-100 px-4">
+                          {section.items.map((item, index) => {
+                            const itemTotal = getPreviewItemTotal(item)
+                            return (
+                              <div key={`${item.name}-${index}`} className="flex items-center gap-3 py-3">
+                                {item.image ? <img src={item.image} alt="" className="h-12 w-12 rounded-xl border border-slate-100 object-cover" onError={(event) => { event.currentTarget.style.display = 'none' }} /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100">🍽️</div>}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-extrabold text-slate-800">{item.name}</p>
+                                  {item.details && <p className="mt-0.5 text-xs text-slate-500">{item.details}</p>}
+                                  <p className="mt-1 text-[11px] text-slate-500">Qty: {item.quantity || 1}{item.selectedQtyConfig ? ` · ${item.selectedQtyConfig}` : ''}</p>
+                                  {item.isExtra && <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">Extra selection</span>}
+                                </div>
+                                {itemTotal !== null && <strong className="text-xs text-slate-800">{money(itemTotal)}</strong>}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                ) : <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">No items found for this order.</div>
+              })()}
             </div>
-            <footer className="flex items-center justify-between border-t border-[#edf1eb] bg-[#fbfcfa] px-5 py-3 sm:px-6">
-              <span className="text-xs text-[#7b887e]">Items shown from the saved order details.</span>
-              <button
-                type="button"
-                onClick={() => setPreviewOrder(null)}
-                className="rounded-lg bg-[#173e2d] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#24543d]"
-              >
-                Done
-              </button>
+            <footer className="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-3">
+              <button onClick={() => setPreviewOrder(null)} className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-extrabold text-white">Close Summary</button>
             </footer>
           </section>
         </div>
       )}
-    </Panel>
+    </div>
   )
 }
