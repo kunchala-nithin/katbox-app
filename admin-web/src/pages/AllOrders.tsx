@@ -22,22 +22,59 @@ type AdminUser = {
   mobile?: string
 }
 
+type OrderSchedule = {
+  date?: string
+  timeSlot?: string
+  address?: string
+  status?: string
+}
+
 type OrderRecord = {
   _id?: string
   orderId?: string
   userId?: string | { _id?: string; id?: string }
   userName?: string
   userPhone?: string
+  alternatePhone?: string
   customerName?: string
   customerPhone?: string
   user?: AdminUser
   name?: string
   phone?: string
+  chefId?: string
+  chefName?: string
+  chefPhone?: string
+  chefAlternatePhone?: string
+  chefContactPhone?: string
+  chef?: { name?: string; phone?: string; userPhone?: string; alternatePhone?: string }
+  chefDetails?: { name?: string; phone?: string; alternatePhone?: string }
+  restaurantName?: string
+  restaurantPhone?: string
   totalAmount?: number | string
   orderStatus?: string
   refundAmount?: number | string
   refundStatus?: string
   createdAt?: string
+  deliveryAddress?: string
+  addressDetails?: string
+  deliveryDate?: string
+  deliverySlot?: string
+  deliveryTimeSlot?: string
+  quickDeliverySlot?: string
+  eventDate?: string
+  eventTime?: string
+  targetDeliveryTime?: string
+  estimatedDeliveryAt?: string
+  orderDetails?: {
+    deliveryAddress?: string
+    addressDetails?: string
+    deliveryDate?: string
+    deliverySlot?: string
+    deliveryTimeSlot?: string
+    chefPhone?: string
+    contactPhone?: string
+  }
+  deliverySchedules?: OrderSchedule[]
 }
 
 const getId = (value: OrderRecord['userId']): string => {
@@ -80,6 +117,96 @@ const getOrderCustomerContact = (
   ).trim()
 }
 
+/** Chef details are stored on the order at placement time by the backend. */
+const getChefName = (order: OrderRecord): string => {
+  const candidates = [
+    order.chefName,
+    order.restaurantName,
+    order.chef?.name,
+    order.chefDetails?.name,
+  ]
+  const value = candidates.find((item) => typeof item === 'string' && item.trim())
+  return value ? String(value).trim() : 'Chef details unavailable'
+}
+
+const getChefPhone = (order: OrderRecord): string => {
+  const candidates = [
+    order.chefPhone,
+    order.restaurantPhone,
+    order.chefContactPhone,
+    order.orderDetails?.chefPhone,
+    order.chef?.phone,
+    order.chef?.userPhone,
+    order.chefDetails?.phone,
+  ]
+  const value = candidates.find((item) => typeof item === 'string' && item.trim())
+  return value ? String(value).trim() : 'Phone unavailable'
+}
+
+const getDeliveryLocation = (order: OrderRecord): string => {
+  const scheduledAddress = order.deliverySchedules?.find((schedule) => schedule.address?.trim())?.address
+  const candidates = [
+    order.deliveryAddress,
+    order.addressDetails,
+    order.orderDetails?.deliveryAddress,
+    order.orderDetails?.addressDetails,
+    scheduledAddress,
+  ]
+  const value = candidates.find((item) => typeof item === 'string' && item.trim())
+  return value ? String(value).trim() : 'Delivery location unavailable'
+}
+
+const formatDate = (value?: string): string => {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+const getDeliveryTime = (order: OrderRecord): string => {
+  const firstSchedule = order.deliverySchedules?.[0]
+  const slot = [
+    order.quickDeliverySlot,
+    order.deliverySlot,
+    order.deliveryTimeSlot,
+    order.orderDetails?.deliverySlot,
+    order.orderDetails?.deliveryTimeSlot,
+    firstSchedule?.timeSlot,
+    order.eventTime,
+  ].find((value) => typeof value === 'string' && value.trim())
+
+  const date = [
+    order.deliveryDate,
+    order.orderDetails?.deliveryDate,
+    firstSchedule?.date,
+    order.eventDate,
+  ].find((value) => typeof value === 'string' && value.trim())
+
+  if (slot && date) return `${formatDate(date)} · ${slot}`
+  if (slot) return String(slot).trim()
+  if (date) return formatDate(date)
+
+  const estimated = order.estimatedDeliveryAt || order.targetDeliveryTime
+  if (estimated) {
+    const parsed = new Date(estimated)
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+    }
+  }
+
+  return 'Delivery time unavailable'
+}
+
 export default function AllOrders({ apiToken }: PageProps) {
   const [rows, setRows] = useState<OrderRecord[]>([])
   const [usersById, setUsersById] = useState<Map<string, AdminUser>>(new Map())
@@ -103,9 +230,11 @@ export default function AllOrders({ apiToken }: PageProps) {
       setRows(orders)
     } else {
       setRows([])
-      setError(ordersResult.reason instanceof Error
-        ? ordersResult.reason.message
-        : 'Failed to load orders.')
+      setError(
+        ordersResult.reason instanceof Error
+          ? ordersResult.reason.message
+          : 'Failed to load orders.',
+      )
     }
 
     if (usersResult.status === 'fulfilled') {
@@ -136,15 +265,20 @@ export default function AllOrders({ apiToken }: PageProps) {
     if (!query) return rows
 
     return rows.filter((order) => {
-      const customerName = getOrderCustomerName(order, usersById).toLowerCase()
-      const customerContact = getOrderCustomerContact(order, usersById).toLowerCase()
-      return [
+      const searchableValues = [
         order.orderId,
         order._id,
-        customerName,
-        customerContact,
+        getOrderCustomerName(order, usersById),
+        getOrderCustomerContact(order, usersById),
+        getChefName(order),
+        getChefPhone(order),
+        getDeliveryLocation(order),
+        getDeliveryTime(order),
         order.orderStatus,
-      ].some((value) => String(value || '').toLowerCase().includes(query))
+      ]
+      return searchableValues.some((value) =>
+        String(value || '').toLowerCase().includes(query),
+      )
     })
   }, [rows, usersById, q])
 
@@ -163,7 +297,11 @@ export default function AllOrders({ apiToken }: PageProps) {
       )
       await load()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not update order status.')
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Could not update order status.',
+      )
     }
   }
 
@@ -198,20 +336,24 @@ export default function AllOrders({ apiToken }: PageProps) {
       )
       await load()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not update refund status.')
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Could not update refund status.',
+      )
     }
   }
 
   return (
     <Panel
       title="Order operations"
-      subtitle="Monitor orders, update status and process refunds where appropriate."
+      subtitle="Monitor orders, customer and chef details, delivery information, status and refunds."
     >
       <div className="mb-4 flex flex-wrap gap-3">
         <SearchBox
           value={q}
           onChange={setQ}
-          placeholder="Search order ID, customer, phone or status"
+          placeholder="Search order, customer, chef, phone, location or status"
         />
         <Btn onClick={() => void load()}>Refresh</Btn>
       </div>
@@ -223,10 +365,26 @@ export default function AllOrders({ apiToken }: PageProps) {
       ) : !shown.length ? (
         <Empty />
       ) : (
-        <Table headers={['Order', 'Customer', 'Amount', 'Status', 'Update status', 'Refund']}>
+        <Table
+          headers={[
+            'Order',
+            'Customer',
+            'Chef',
+            'Delivery location',
+            'Delivery time',
+            'Amount',
+            'Status',
+            'Update status',
+            'Refund',
+          ]}
+        >
           {shown.map((order) => {
             const customerName = getOrderCustomerName(order, usersById)
             const customerContact = getOrderCustomerContact(order, usersById)
+            const chefName = getChefName(order)
+            const chefPhone = getChefPhone(order)
+            const deliveryLocation = getDeliveryLocation(order)
+            const deliveryTime = getDeliveryTime(order)
             const status = order.orderStatus || 'Placed'
             const refunded = String(order.refundStatus || '').toLowerCase() === 'refunded'
 
@@ -243,6 +401,22 @@ export default function AllOrders({ apiToken }: PageProps) {
                   {customerContact && (
                     <span className="mt-0.5 block text-xs text-[#8a958c]">{customerContact}</span>
                   )}
+                </td>
+                <td className={cell}>
+                  <strong className="block">{chefName}</strong>
+                  <span className="mt-0.5 block whitespace-nowrap text-xs text-[#8a958c]">
+                    {chefPhone}
+                  </span>
+                </td>
+                <td className={cell}>
+                  <span className="block min-w-[180px] max-w-[260px] whitespace-normal text-xs leading-5 text-[#435248]">
+                    {deliveryLocation}
+                  </span>
+                </td>
+                <td className={cell}>
+                  <span className="block min-w-[130px] whitespace-normal text-xs leading-5 text-[#435248]">
+                    {deliveryTime}
+                  </span>
                 </td>
                 <td className={cell}>
                   ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
@@ -272,7 +446,7 @@ export default function AllOrders({ apiToken }: PageProps) {
                   </select>
                 </td>
                 <td className={cell}>
-                  <Btn red onClick={() => void refund(order)}>
+                  <Btn red onClick={() => void refund(order)} disabled={refunded}>
                     {refunded ? 'Refunded' : 'Mark refund processed'}
                   </Btn>
                 </td>
