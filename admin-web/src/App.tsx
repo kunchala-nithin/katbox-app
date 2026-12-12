@@ -440,9 +440,27 @@ function AuthMessage({
   )
 }
 
+function getLocalDateInputValue(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatDatePickerLabel(value: string) {
+  if (!value) return 'Select order date'
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  return date.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
 function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => void; adminUser: AdminUser; apiToken: string | null }) {
   const [activePage, setActivePage] = useState<Page>('Dashboard')
-  const [orderDateFilter, setOrderDateFilter] = useState('')
+  const [orderDateFilter, setOrderDateFilter] = useState(() => getLocalDateInputValue())
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [search, setSearch] = useState('')
 
@@ -598,49 +616,67 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
             </div>
             <div className="heading-actions">
               {activePage === 'All Orders' ? (
-                <label
+                <div
                   className="date-display"
-                  title="Filter orders by the date they were placed"
-                  style={{ cursor: 'pointer', gap: 8 }}
+                  style={{
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    minWidth: 218,
+                    padding: '9px 12px',
+                    border: '1px solid #e3e9e3',
+                    borderRadius: 12,
+                    background: '#ffffff',
+                    boxShadow: '0 2px 8px rgba(24, 59, 45, 0.04)',
+                    color: '#254536',
+                  }}
+                  title="Choose the date orders were placed"
                 >
-                  <CalendarDays size={16} />
-                  <span className="sr-only">Filter orders by order date</span>
+                  <CalendarDays size={17} color="#557463" />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
+                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.8, color: '#829187', textTransform: 'uppercase' }}>
+                      Orders placed on
+                    </span>
+                    <strong style={{ fontSize: 13, fontWeight: 750, color: '#203d2e' }}>
+                      {formatDatePickerLabel(orderDateFilter)}
+                    </strong>
+                  </div>
+                  <CalendarDays size={15} color="#829187" />
                   <input
                     type="date"
                     aria-label="Filter orders by order date"
                     value={orderDateFilter}
-                    onChange={(event) => setOrderDateFilter(event.target.value)}
+                    onChange={(event) => setOrderDateFilter(event.target.value || getLocalDateInputValue())}
                     style={{
-                      width: 132,
-                      border: 0,
-                      outline: 0,
-                      background: 'transparent',
-                      color: 'inherit',
-                      font: 'inherit',
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      opacity: 0,
                       cursor: 'pointer',
                     }}
                   />
-                  {orderDateFilter && (
-                    <button
-                      type="button"
-                      aria-label="Clear order date filter"
-                      onClick={(event) => {
-                        event.preventDefault()
-                        setOrderDateFilter('')
-                      }}
-                      style={{
-                        border: 0,
-                        background: 'transparent',
-                        color: '#68766c',
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        fontWeight: 700,
-                      }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </label>
+                  <button
+                    type="button"
+                    onClick={() => setOrderDateFilter(getLocalDateInputValue())}
+                    title="Return to today's orders"
+                    style={{
+                      position: 'relative',
+                      zIndex: 1,
+                      border: '1px solid #e3e9e3',
+                      borderRadius: 8,
+                      background: '#f6f8f5',
+                      color: '#315b43',
+                      padding: '6px 8px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Today
+                  </button>
+                </div>
               ) : (
                 <div className="date-display">
                   <CalendarDays size={16} />
