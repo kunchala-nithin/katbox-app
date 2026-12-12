@@ -460,6 +460,7 @@ function formatDatePickerLabel(value: string) {
 
 function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => void; adminUser: AdminUser; apiToken: string | null }) {
   const [activePage, setActivePage] = useState<Page>('Dashboard')
+  const [orderDateMode, setOrderDateMode] = useState<'today' | 'all' | 'custom'>('today')
   const [orderDateFilter, setOrderDateFilter] = useState(() => getLocalDateInputValue())
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -619,63 +620,80 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
                 <div
                   className="date-display"
                   style={{
-                    position: 'relative',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 10,
-                    minWidth: 218,
-                    padding: '9px 12px',
+                    gap: 9,
+                    minWidth: 230,
+                    padding: '8px 10px',
                     border: '1px solid #e3e9e3',
                     borderRadius: 12,
                     background: '#ffffff',
                     boxShadow: '0 2px 8px rgba(24, 59, 45, 0.04)',
                     color: '#254536',
                   }}
-                  title="Choose the date orders were placed"
+                  title="Choose which orders to display"
                 >
                   <CalendarDays size={17} color="#557463" />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 0.8, color: '#829187', textTransform: 'uppercase' }}>
-                      Orders placed on
-                    </span>
-                    <strong style={{ fontSize: 13, fontWeight: 750, color: '#203d2e' }}>
-                      {formatDatePickerLabel(orderDateFilter)}
-                    </strong>
-                  </div>
-                  <CalendarDays size={15} color="#829187" />
-                  <input
-                    type="date"
-                    aria-label="Filter orders by order date"
-                    value={orderDateFilter}
-                    onChange={(event) => setOrderDateFilter(event.target.value || getLocalDateInputValue())}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      opacity: 0,
-                      cursor: 'pointer',
+                  <select
+                    aria-label="Order date filter"
+                    value={orderDateMode}
+                    onChange={(event) => {
+                      const mode = event.target.value as 'today' | 'all' | 'custom'
+                      setOrderDateMode(mode)
+                      if (mode === 'today') setOrderDateFilter(getLocalDateInputValue())
+                      if (mode === 'all') setOrderDateFilter('')
+                      if (mode === 'custom' && !orderDateFilter) {
+                        setOrderDateFilter(getLocalDateInputValue())
+                      }
                     }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setOrderDateFilter(getLocalDateInputValue())}
-                    title="Return to today's orders"
                     style={{
-                      position: 'relative',
-                      zIndex: 1,
-                      border: '1px solid #e3e9e3',
-                      borderRadius: 8,
-                      background: '#f6f8f5',
-                      color: '#315b43',
-                      padding: '6px 8px',
-                      fontSize: 10,
-                      fontWeight: 800,
+                      flex: 1,
+                      minWidth: 125,
+                      border: 0,
+                      outline: 'none',
+                      background: 'transparent',
+                      color: '#254536',
+                      fontSize: 12,
+                      fontWeight: 750,
                       cursor: 'pointer',
                     }}
                   >
-                    Today
-                  </button>
+                    <option value="today">Today</option>
+                    <option value="all">All Orders</option>
+                    <option value="custom">Custom Date</option>
+                  </select>
+                  {orderDateMode === 'custom' ? (
+                    <input
+                      type="date"
+                      aria-label="Select custom order date"
+                      value={orderDateFilter || getLocalDateInputValue()}
+                      onChange={(event) => setOrderDateFilter(event.target.value)}
+                      style={{
+                        maxWidth: 142,
+                        border: '1px solid #e3e9e3',
+                        borderRadius: 8,
+                        background: '#f8faf7',
+                        color: '#315642',
+                        padding: '6px 7px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        whiteSpace: 'nowrap',
+                        color: '#829187',
+                        fontSize: 11,
+                        fontWeight: 650,
+                      }}
+                    >
+                      {orderDateMode === 'today'
+                        ? formatDatePickerLabel(orderDateFilter)
+                        : 'Every date'}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="date-display">
