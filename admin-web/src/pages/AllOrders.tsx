@@ -158,14 +158,24 @@ const getDeliveryLocation = (order: OrderRecord): string => {
   return value ? String(value).trim() : 'Delivery location unavailable'
 }
 
-const formatDate = (value?: string): string => {
-  if (!value) return ''
+const isTimeOnlyValue = (value?: string): boolean => {
+  if (!value) return false
   const raw = String(value).trim()
-  // A time-only string must never be parsed as a date (some JS engines
-  // interpret values such as "9:56 PM" as a date in November 2001).
-  if (/^\\d{1,2}:\\d{2}(?:\\s*[ap]m)?$/i.test(raw)) return ''
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return raw
+  // Accept values such as "9:56 PM", "09:56 am" and "21:56".
+  // These are time slots, not dates. Parsing them with new Date() can
+  // incorrectly produce a date in 2001 on some JavaScript engines.
+  return /^(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))$/i.test(raw)
+}
+
+const parseRealDate = (value?: string): Date | null => {
+  if (!value || isTimeOnlyValue(value)) return null
+  const parsed = new Date(String(value).trim())
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+const formatDate = (value?: string): string => {
+  const parsed = parseRealDate(value)
+  if (!parsed) return ''
   return parsed.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -183,9 +193,8 @@ const getServiceType = (order: OrderRecord): string => {
 }
 
 const formatDateTime = (value?: string): string => {
-  if (!value) return ''
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
+  const parsed = parseRealDate(value)
+  if (!parsed) return ''
   return parsed.toLocaleString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -197,22 +206,31 @@ const formatDateTime = (value?: string): string => {
 }
 
 const getDeliveryTime = (order: OrderRecord): string => {
-  const normalizedService = String(order.serviceType || '').toLowerCase().replace(/[-_\\s]/g, '')
+  const normalizedService = String(order.serviceType || '').toLowerCase().replace(/[-_\s]/g, '')
   const isQuickBites =
     normalizedService === 'quickbites' ||
     order.isQuickBites === true ||
     String(order.isQuickBites).toLowerCase() === 'true'
 
-  // QuickBites delivery deadline is persisted as an absolute timestamp.
-  // Prefer it over legacy slot/date fields to avoid rendering time-only
-  // strings as the year 2001.
+  // QuickBites has a calculated delivery deadline. Use it only when it is a
+  // valid full date-time; never parse a time-only slot as a calendar date.
   if (isQuickBites && order.estimatedDeliveryAt) {
     const quickBitesDateTime = formatDateTime(order.estimatedDeliveryAt)
     if (quickBitesDateTime) return quickBitesDateTime
   }
 
   const firstSchedule = order.deliverySchedules?.[0]
-  const slot = [
+  const rawDateCandidates = [
+    order.deliveryDate,
+    order.orderDetails?.deliveryDate,
+    firstSchedule?.date,
+    order.eventDate,
+  ]
+  const date = rawDateCandidates.find(
+    (value) => typeof value === 'string' && value.trim() && !isTimeOnlyValue(value),
+  )
+
+  const rawTimeCandidates = [
     order.quickDeliverySlot,
     order.deliverySlot,
     order.deliveryTimeSlot,
@@ -220,25 +238,24 @@ const getDeliveryTime = (order: OrderRecord): string => {
     order.orderDetails?.deliveryTimeSlot,
     firstSchedule?.timeSlot,
     order.eventTime,
-  ].find((value) => typeof value === 'string' && value.trim())
-
-  const date = [
-    order.deliveryDate,
-    order.orderDetails?.deliveryDate,
-    firstSchedule?.date,
-    order.eventDate,
-  ].find((value) => typeof value === 'string' && value.trim())
+    // Some legacy Homemade orders saved the selected time in a date-named
+    // field. Treat it as a time slot instead of letting Date parse it as 2001.
+    ...rawDateCandidates.filter((value) => isTimeOnlyValue(value)),
+  ]
+  const slot = rawTimeCandidates.find(
+    (value) => typeof value === 'string' && value.trim(),
+  )
 
   const formattedDate = formatDate(date)
   if (slot && formattedDate) return `${formattedDate} · ${String(slot).trim()}`
-  if (slot && date) return `${String(date).trim()} · ${String(slot).trim()}`
+  if (formattedDate && !slot) return formattedDate
   if (slot) return String(slot).trim()
-  if (formattedDate) return formattedDate
-  if (date) return String(date).trim()
 
-  const estimated = order.estimatedDeliveryAt || order.targetDeliveryTime
-  const estimatedDateTime = formatDateTime(estimated)
-  if (estimatedDateTime) return estimatedDateTime
+  const estimatedCandidates = [order.estimatedDeliveryAt, order.targetDeliveryTime]
+  for (const estimated of estimatedCandidates) {
+    const estimatedDateTime = formatDateTime(estimated)
+    if (estimatedDateTime) return estimatedDateTime
+  }
 
   return 'Delivery time unavailable'
 }
