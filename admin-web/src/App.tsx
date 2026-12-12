@@ -442,6 +442,7 @@ function AuthMessage({
 
 function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => void; adminUser: AdminUser; apiToken: string | null }) {
   const [activePage, setActivePage] = useState<Page>('Dashboard')
+  const [orderDateFilter, setOrderDateFilter] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [search, setSearch] = useState('')
 
@@ -596,14 +597,60 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
               <p>{pageDescriptions[activePage]}</p>
             </div>
             <div className="heading-actions">
-              <div className="date-display">
-                <CalendarDays size={16} />
-                <span>{new Date().toLocaleDateString('en-IN', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                })}</span>
-              </div>
+              {activePage === 'All Orders' ? (
+                <label
+                  className="date-display"
+                  title="Filter orders by the date they were placed"
+                  style={{ cursor: 'pointer', gap: 8 }}
+                >
+                  <CalendarDays size={16} />
+                  <span className="sr-only">Filter orders by order date</span>
+                  <input
+                    type="date"
+                    aria-label="Filter orders by order date"
+                    value={orderDateFilter}
+                    onChange={(event) => setOrderDateFilter(event.target.value)}
+                    style={{
+                      width: 132,
+                      border: 0,
+                      outline: 0,
+                      background: 'transparent',
+                      color: 'inherit',
+                      font: 'inherit',
+                      cursor: 'pointer',
+                    }}
+                  />
+                  {orderDateFilter && (
+                    <button
+                      type="button"
+                      aria-label="Clear order date filter"
+                      onClick={(event) => {
+                        event.preventDefault()
+                        setOrderDateFilter('')
+                      }}
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        color: '#68766c',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        fontWeight: 700,
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </label>
+              ) : (
+                <div className="date-display">
+                  <CalendarDays size={16} />
+                  <span>{new Date().toLocaleDateString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -611,7 +658,7 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
           {activePage === 'Analytics' ? <AnalyticsPage apiToken={apiToken} /> : null}
           {activePage === 'All Users' ? <AllUsersPage apiToken={apiToken} adminUser={adminUser} /> : null}
           {activePage === 'All Chefs' ? <AllChefsPage apiToken={apiToken} /> : null}
-          {activePage === 'All Orders' ? <AllOrdersPage apiToken={apiToken} /> : null}
+          {activePage === 'All Orders' ? <AllOrdersPage apiToken={apiToken} dateFilter={orderDateFilter} /> : null}
           {activePage === 'Banners' ? <BannersPage apiToken={apiToken} /> : null}
           {activePage === 'Messages' ? <MessagesPage apiToken={apiToken} /> : null}
           {activePage === 'Notifications' ? <NotificationsPage apiToken={apiToken} /> : null}

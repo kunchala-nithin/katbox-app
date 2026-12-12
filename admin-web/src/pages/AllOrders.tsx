@@ -52,6 +52,8 @@ type OrderRecord = {
   restaurantPhone?: string
   totalAmount?: number | string
   orderStatus?: string
+  serviceType?: string
+  isQuickBites?: boolean | string
   refundAmount?: number | string
   refundStatus?: string
   createdAt?: string
@@ -158,8 +160,12 @@ const getDeliveryLocation = (order: OrderRecord): string => {
 
 const formatDate = (value?: string): string => {
   if (!value) return ''
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
+  const raw = String(value).trim()
+  // A time-only string must never be parsed as a date (some JS engines
+  // interpret values such as "9:56 PM" as a date in November 2001).
+  if (/^\\d{1,2}:\\d{2}(?:\\s*[ap]m)?$/i.test(raw)) return ''
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) return raw
   return parsed.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -167,7 +173,44 @@ const formatDate = (value?: string): string => {
   })
 }
 
+const getServiceType = (order: OrderRecord): string => {
+  const raw = String(order.serviceType || '').toLowerCase().replace(/[-_\\s]/g, '')
+  if (raw === 'quickbites' || order.isQuickBites === true || String(order.isQuickBites).toLowerCase() === 'true') return 'QuickBites'
+  if (raw === 'homemade') return 'Homemade'
+  if (raw === 'mealbox') return 'MealBox'
+  if (raw === 'catering') return 'Catering'
+  return order.serviceType ? String(order.serviceType) : 'Service unavailable'
+}
+
+const formatDateTime = (value?: string): string => {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+}
+
 const getDeliveryTime = (order: OrderRecord): string => {
+  const normalizedService = String(order.serviceType || '').toLowerCase().replace(/[-_\\s]/g, '')
+  const isQuickBites =
+    normalizedService === 'quickbites' ||
+    order.isQuickBites === true ||
+    String(order.isQuickBites).toLowerCase() === 'true'
+
+  // QuickBites delivery deadline is persisted as an absolute timestamp.
+  // Prefer it over legacy slot/date fields to avoid rendering time-only
+  // strings as the year 2001.
+  if (isQuickBites && order.estimatedDeliveryAt) {
+    const quickBitesDateTime = formatDateTime(order.estimatedDeliveryAt)
+    if (quickBitesDateTime) return quickBitesDateTime
+  }
+
   const firstSchedule = order.deliverySchedules?.[0]
   const slot = [
     order.quickDeliverySlot,
@@ -186,28 +229,23 @@ const getDeliveryTime = (order: OrderRecord): string => {
     order.eventDate,
   ].find((value) => typeof value === 'string' && value.trim())
 
-  if (slot && date) return `${formatDate(date)} · ${slot}`
+  const formattedDate = formatDate(date)
+  if (slot && formattedDate) return `${formattedDate} · ${String(slot).trim()}`
+  if (slot && date) return `${String(date).trim()} · ${String(slot).trim()}`
   if (slot) return String(slot).trim()
-  if (date) return formatDate(date)
+  if (formattedDate) return formattedDate
+  if (date) return String(date).trim()
 
   const estimated = order.estimatedDeliveryAt || order.targetDeliveryTime
-  if (estimated) {
-    const parsed = new Date(estimated)
-    if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toLocaleString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      })
-    }
-  }
+  const estimatedDateTime = formatDateTime(estimated)
+  if (estimatedDateTime) return estimatedDateTime
 
   return 'Delivery time unavailable'
 }
 
-export default function AllOrders({ apiToken }: PageProps) {
+type AllOrdersProps = PageProps & { dateFilter?: string }
+
+export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps) {
   const [rows, setRows] = useState<OrderRecord[]>([])
   const [usersById, setUsersById] = useState<Map<string, AdminUser>>(new Map())
   const [busy, setBusy] = useState(true)
@@ -262,9 +300,20 @@ export default function AllOrders({ apiToken }: PageProps) {
 
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase()
-    if (!query) return rows
-
     return rows.filter((order) => {
+      if (dateFilter) {
+        const created = order.createdAt ? new Date(order.createdAt) : null
+        if (!created || Number.isNaN(created.getTime())) return false
+        const localOrderDate = [
+          created.getFullYear(),
+          String(created.getMonth() + 1).padStart(2, '0'),
+          String(created.getDate()).padStart(2, '0'),
+        ].join('-')
+        if (localOrderDate !== dateFilter) return false
+      }
+
+      if (!query) return true
+
       const searchableValues = [
         order.orderId,
         order._id,
@@ -274,13 +323,14 @@ export default function AllOrders({ apiToken }: PageProps) {
         getChefPhone(order),
         getDeliveryLocation(order),
         getDeliveryTime(order),
+        getServiceType(order),
         order.orderStatus,
       ]
       return searchableValues.some((value) =>
         String(value || '').toLowerCase().includes(query),
       )
     })
-  }, [rows, usersById, q])
+  }, [rows, usersById, q, dateFilter])
 
   const change = async (order: OrderRecord, status: string) => {
     const orderIdentifier = order.orderId || order._id
@@ -357,6 +407,15 @@ export default function AllOrders({ apiToken }: PageProps) {
         />
         <Btn onClick={() => void load()}>Refresh</Btn>
       </div>
+      {dateFilter && (
+        <p className="mb-3 text-xs text-[#68766c]">
+          Showing orders placed on {new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })}.
+        </p>
+      )}
 
       {error && <Notice error>{error}</Notice>}
 
@@ -372,6 +431,7 @@ export default function AllOrders({ apiToken }: PageProps) {
             'Chef',
             'Delivery location',
             'Delivery time',
+            'Service type',
             'Amount',
             'Status',
             'Update status',
@@ -416,6 +476,11 @@ export default function AllOrders({ apiToken }: PageProps) {
                 <td className={cell}>
                   <span className="block min-w-[130px] whitespace-normal text-xs leading-5 text-[#435248]">
                     {deliveryTime}
+                  </span>
+                </td>
+                <td className={cell}>
+                  <span className="inline-flex rounded-full bg-[#eef4ed] px-2.5 py-1 text-xs font-semibold text-[#315642]">
+                    {getServiceType(order)}
                   </span>
                 </td>
                 <td className={cell}>
