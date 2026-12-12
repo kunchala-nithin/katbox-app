@@ -765,54 +765,76 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
   const deliveryAddress = activeOrder ? getDeliveryLocation(activeOrder) : ''
   const deliveryTime = activeOrder ? getDeliveryTime(activeOrder) : ''
   const specialInstruction = resolveSpecialInstruction(activeOrder || {})
+  const placedCount = rows.filter((order) => String(order.orderStatus || 'Placed').toLowerCase() === 'placed').length
+  const inProgressCount = rows.filter((order) => ['accepted', 'confirmed', 'preparing', 'prepared & packing', 'ready', 'out for delivery'].includes(String(order.orderStatus || '').toLowerCase())).length
+  const completedCount = rows.filter((order) => ['delivered', 'cash collected'].includes(String(order.orderStatus || '').toLowerCase())).length
+  const cancelledCount = rows.filter((order) => ['cancelled', 'canceled'].includes(String(order.orderStatus || '').toLowerCase())).length
+  const countForTab = (tab: (typeof orderFilterTabs)[number]) => {
+    if (tab === 'All') return rows.length
+    if (tab === 'Preparing') return rows.filter((order) => ['preparing', 'prepared & packing', 'ready'].includes(String(order.orderStatus || '').toLowerCase())).length
+    return rows.filter((order) => String(order.orderStatus || 'Placed').toLowerCase() === tab.toLowerCase()).length
+  }
 
   return (
     <div className="space-y-5">
-      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#0f172a] via-[#1e293b] to-[#0f172a] p-5 text-white shadow-lg sm:p-6">
+      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#123b2b] via-[#174b36] to-[#0d3023] p-5 text-white shadow-lg sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold tracking-[1.5px] text-blue-300">
-              <span className="h-2 w-2 rounded-full bg-blue-400 shadow-[0_0_0_4px_rgba(59,130,246,.15)]" />
-              ADMIN OVERSIGHT COMMAND
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold tracking-[1.5px] text-[#e5c77a]">
+              <span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_0_4px_rgba(52,211,153,.15)]" />
+              KATBOX ADMIN · OPERATIONS
             </div>
-            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">Platform Orders</h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Monitoring <strong className="text-blue-300">{rows.length}</strong> total system orders in real time
+            <h2 className="text-2xl font-black tracking-tight sm:text-3xl">Order management</h2>
+            <p className="mt-1 text-sm text-emerald-50/75">
+              Review orders, track fulfilment and manage customer requests from one place.
             </p>
           </div>
-          <button onClick={() => void load()} className="rounded-xl border border-white/10 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/15">
-            ↻ Refresh
+          <button onClick={() => void load()} disabled={busy} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-wait disabled:opacity-60">
+            <span aria-hidden="true">↻</span> {busy ? 'Refreshing…' : 'Refresh orders'}
           </button>
         </div>
 
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            { label: 'Total orders', value: rows.length, note: 'All records' },
+            { label: 'Awaiting action', value: placedCount, note: 'Newly placed' },
+            { label: 'In progress', value: inProgressCount, note: 'Being fulfilled' },
+            { label: 'Completed', value: completedCount, note: `${cancelledCount} cancelled` },
+          ].map((metric) => (
+            <div key={metric.label} className="rounded-xl border border-white/10 bg-white/[0.08] px-3 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-50/70">{metric.label}</p>
+              <p className="mt-1 text-2xl font-black tabular-nums">{metric.value}</p>
+              <p className="mt-0.5 text-[10px] text-emerald-50/60">{metric.note}</p>
+            </div>
+          ))}
+        </div>
+
         <div className="mt-5 flex flex-col gap-3">
-          <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
-            <span className="text-blue-300">⌕</span>
+          <label className="flex items-center gap-3 rounded-xl border border-white/15 bg-white/[0.08] px-3 py-3 focus-within:border-[#e5c77a]">
+            <span className="text-lg text-[#e5c77a]" aria-hidden="true">⌕</span>
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder="Search order ID, customer, chef, phone..."
-              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-500"
+              placeholder="Search by order ID, customer, chef, phone or address"
+              aria-label="Search orders"
+              className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-emerald-50/50"
             />
-            {q && <button onClick={() => setQ('')} className="text-slate-400 hover:text-white">✕</button>}
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
+            {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search" className="rounded-md px-2 py-1 text-xs font-bold text-emerald-50/80 hover:bg-white/10 hover:text-white">Clear</button>}
+          </label>
+          <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Filter orders by status">
             {orderFilterTabs.map((tab) => (
               <button
                 key={tab}
                 onClick={() => setStatusFilter(tab)}
-                className={`shrink-0 rounded-xl border px-4 py-2 text-xs font-extrabold transition ${
+                aria-pressed={statusFilter === tab}
+                className={`shrink-0 rounded-xl border px-4 py-2.5 text-xs font-extrabold transition ${
                   statusFilter === tab
-                    ? 'border-blue-400 bg-blue-500 text-white shadow-lg shadow-blue-950/30'
-                    : 'border-white/10 bg-white/[0.06] text-slate-400 hover:bg-white/10 hover:text-white'
+                    ? 'border-[#e5c77a] bg-[#e5c77a] text-[#173b2c] shadow-sm'
+                    : 'border-white/15 bg-white/[0.06] text-emerald-50/80 hover:bg-white/15 hover:text-white'
                 }`}
               >
                 {tab}
-                <span className="ml-2 opacity-70">
-                  {tab === 'All'
-                    ? rows.length
-                    : rows.filter((order) => String(order.orderStatus || 'Placed').toLowerCase() === tab.toLowerCase()).length}
-                </span>
+                <span className="ml-2 rounded-full bg-black/10 px-1.5 py-0.5 tabular-nums opacity-80">{countForTab(tab)}</span>
               </button>
             ))}
           </div>
@@ -832,7 +854,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
       ) : !shown.length ? (
         <Empty />
       ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(300px,0.78fr)_minmax(0,1.6fr)]">
+        <div className="grid items-start gap-4 2xl:grid-cols-[minmax(320px,0.82fr)_minmax(0,1.65fr)]">
           <aside className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
               <div>
@@ -841,7 +863,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
               </div>
               <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{shown.length}</span>
             </div>
-            <div className="max-h-[900px] divide-y divide-slate-100 overflow-y-auto">
+            <div className="max-h-[min(72vh,900px)] divide-y divide-slate-100 overflow-y-auto">
               {shown.map((order) => {
                 const id = String(order.orderId || order._id || '')
                 const active = id === String(activeOrder?.orderId || activeOrder?._id || '')
@@ -854,7 +876,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
                       setSpecialExpanded(false)
                       setPriceExpanded(false)
                     }}
-                    className={`block w-full px-4 py-4 text-left transition hover:bg-slate-50 ${active ? 'border-l-4 border-blue-500 bg-blue-50/70 pl-3' : 'border-l-4 border-transparent'}`}
+                    className={`block w-full px-4 py-4 text-left transition hover:bg-emerald-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1d6848] ${active ? 'border-l-4 border-[#1d6848] bg-emerald-50 pl-3' : 'border-l-4 border-transparent'}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="truncate text-xs font-black text-slate-800">{order.orderId || order._id}</span>
@@ -949,20 +971,20 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
                     <p className="mt-2 text-sm font-extrabold text-slate-800">{customerName}</p>
                     <p className="mt-1 text-xs text-slate-500">{customerPhone || 'Phone unavailable'}</p>
                     {activeOrder.alternatePhone && <p className="mt-1 text-xs text-slate-500">Alt: {activeOrder.alternatePhone}</p>}
-                    {customerPhone && <a href={`tel:${customerPhone}`} className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Call customer</a>}
+                    {customerPhone && <a href={`tel:${customerPhone}`} className="mt-3 inline-flex rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">Call customer</a>}
                   </div>
                   <div className="rounded-xl border border-slate-100 p-4">
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Chef / Kitchen</p>
                     <p className="mt-2 text-sm font-extrabold text-slate-800">{chefName}</p>
                     <p className="mt-1 text-xs text-slate-500">{chefPhone}</p>
-                    {chefPhone && <a href={`tel:${chefPhone}`} className="mt-3 inline-flex rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Call chef</a>}
+                    {chefPhone && <a href={`tel:${chefPhone}`} className="mt-3 inline-flex rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">Call chef</a>}
                   </div>
                   <div className="rounded-xl border border-slate-100 p-4 sm:col-span-2">
                     <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Delivery address</p>
                     <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">{deliveryAddress}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <span className="text-xs text-slate-500">Delivery: {deliveryTime}</span>
-                      <button onClick={() => openMap(deliveryAddress, activeOrder.latitude, activeOrder.longitude)} className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">Open map ↗</button>
+                      <button onClick={() => openMap(deliveryAddress, activeOrder.latitude, activeOrder.longitude)} className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">Open map ↗</button>
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-100 p-4">
@@ -1031,7 +1053,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
                     <h3 className="text-sm font-black text-slate-900">Customer order items</h3>
                     <p className="mt-1 text-xs text-slate-500">{service} · preview the actual saved selections</p>
                   </div>
-                  <button onClick={() => openPreview(activeOrder)} className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-blue-700">Preview items</button>
+                  <button onClick={() => openPreview(activeOrder)} className="rounded-xl bg-[#1d6848] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#164d36]">Preview items</button>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {getPreviewSections(activeOrder).length ? getPreviewSections(activeOrder).map((section) => (
@@ -1043,13 +1065,13 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
               </section>
 
               {specialInstruction.tag || specialInstruction.label || specialInstruction.text ? (
-                <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
+                <section className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
                   <button onClick={() => setSpecialExpanded((value) => !value)} className="flex w-full items-center justify-between text-left">
-                    <span className="text-sm font-extrabold text-blue-900">ⓘ Special instructions</span>
-                    <span className="text-blue-700">{specialExpanded ? '−' : '+'}</span>
+                    <span className="text-sm font-extrabold text-emerald-900">ⓘ Special instructions</span>
+                    <span className="text-emerald-700">{specialExpanded ? '−' : '+'}</span>
                   </button>
                   {specialExpanded && (
-                    <div className="mt-3 space-y-2 border-t border-blue-100 pt-3 text-xs text-blue-900">
+                    <div className="mt-3 space-y-2 border-t border-emerald-100 pt-3 text-xs text-emerald-900">
                       {specialInstruction.label && <p><strong>Preference:</strong> {formatSpiceLevel(specialInstruction.label)}</p>}
                       {specialInstruction.text && <p><strong>Description:</strong> {specialInstruction.text}</p>}
                       {activeOrder.specialInstructions?.noOnionsGarlic && <p><strong>Dietary request:</strong> No onion & garlic</p>}
