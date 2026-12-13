@@ -508,6 +508,8 @@ const getProgressIndex = (status: string) => {
 }
 
 export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps) {
+  // Empty date means All Orders. A specific date is applied only after the admin selects it.
+  const [selectedDate, setSelectedDate] = useState(dateFilter)
   const [rows, setRows] = useState<OrderRecord[]>([])
   const [usersById, setUsersById] = useState<Map<string, AdminUser>>(new Map())
   const [busy, setBusy] = useState(true)
@@ -559,7 +561,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase()
     return rows.filter((order) => {
-      if (dateFilter) {
+      if (selectedDate) {
         const created = order.createdAt ? new Date(order.createdAt) : null
         if (!created || Number.isNaN(created.getTime())) return false
         const localOrderDate = [
@@ -567,7 +569,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
           String(created.getMonth() + 1).padStart(2, '0'),
           String(created.getDate()).padStart(2, '0'),
         ].join('-')
-        if (localOrderDate !== dateFilter) return false
+        if (localOrderDate !== selectedDate) return false
       }
 
       const status = String(order.orderStatus || 'Placed')
@@ -588,7 +590,7 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
       ]
       return searchable.some((value) => String(value || '').toLowerCase().includes(query))
     })
-  }, [rows, usersById, q, dateFilter, statusFilter])
+  }, [rows, usersById, q, selectedDate, statusFilter])
 
   useEffect(() => {
     if (!shown.length) {
@@ -821,6 +823,40 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
             />
             {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search" className="rounded-md px-2 py-1 text-xs font-bold text-emerald-50/80 hover:bg-white/10 hover:text-white">Clear</button>}
           </label>
+
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] p-3">
+            <div className="mr-auto">
+              <p className="text-xs font-extrabold text-white">Filter by order date</p>
+              <p className="mt-0.5 text-[10px] text-emerald-50/65">
+                {selectedDate
+                  ? `Showing orders placed on ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+                  : 'Showing all orders by default'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedDate('')}
+              aria-pressed={!selectedDate}
+              className={`rounded-lg border px-3 py-2 text-xs font-extrabold transition ${
+                !selectedDate
+                  ? 'border-[#e5c77a] bg-[#e5c77a] text-[#173b2c]'
+                  : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
+              }`}
+            >
+              All orders
+            </button>
+            <label className="flex items-center gap-2 rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+              <span className="whitespace-nowrap">Choose date</span>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(event) => setSelectedDate(event.target.value)}
+                aria-label="Filter orders by date"
+                className="min-w-0 bg-transparent text-xs font-semibold text-slate-700 outline-none"
+              />
+            </label>
+          </div>
+
           <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Filter orders by status">
             {orderFilterTabs.map((tab) => (
               <button
@@ -841,9 +877,9 @@ export default function AllOrders({ apiToken, dateFilter = '' }: AllOrdersProps)
         </div>
       </section>
 
-      {dateFilter && (
+      {selectedDate && (
         <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800">
-          Showing orders placed on {new Date(`${dateFilter}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
+          Showing orders placed on {new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
         </div>
       )}
       {error && <Notice error>{error}</Notice>}
