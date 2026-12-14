@@ -2164,7 +2164,7 @@ const getAllUsersHandler = async (
       .populate({
         path: "orderHistory",
         select:
-          "orderId totalAmount orderStatus serviceType createdAt",
+          "orderId totalAmount orderStatus serviceType deliveryType createdAt",
         options: { sort: { createdAt: -1 } },
       })
       .sort({ createdAt: -1 })
@@ -2186,7 +2186,7 @@ const getAllUsersHandler = async (
         .populate({
           path: "orderHistory",
           select:
-            "orderId totalAmount orderStatus serviceType createdAt",
+            "orderId totalAmount orderStatus serviceType deliveryType createdAt",
           options: { sort: { createdAt: -1 } },
         })
         .lean();
@@ -2208,6 +2208,7 @@ const getAllUsersHandler = async (
       totalAmount: Number(o?.totalAmount) || 0,
       orderStatus: o?.orderStatus || "Placed",
       serviceType: o?.serviceType || "",
+      deliveryType: o?.deliveryType || "",
       createdAt: o?.createdAt || null,
     });
 
