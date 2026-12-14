@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiRequest, jsonBody } from '../services/api'
 import { Btn, cell, Empty, Loading, Notice, type PageProps, Panel, SearchBox, Status, Table } from './shared'
 
@@ -8,6 +8,8 @@ type UserOrder = {
   totalAmount?: number | string
   orderStatus?: string
   serviceType?: string
+  deliveryType?: string
+  orderMode?: string
   createdAt?: string | null
 }
 
@@ -43,6 +45,16 @@ const formatDate = (value?: string | null): string => {
   })
 }
 
+const formatOrderMode = (order: UserOrder): string => {
+  const raw = String(order.orderMode || order.deliveryType || '').trim()
+  if (!raw) return '—'
+  const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (normalized === 'doorstep and service' || normalized === 'doorstep+service' || normalized === 'doorstep + service') return 'Doorstep + Service'
+  if (normalized === 'standard') return 'Standard'
+  if (normalized === 'doorstep') return 'Doorstep'
+  return raw.replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
 const statusClasses = (status?: string): string => {
   const value = String(status || 'Placed').toLowerCase()
   if (value === 'delivered' || value === 'cash collected') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -61,6 +73,7 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
   const [filter, setFilter] = useState('All')
   const [expandedUserId, setExpandedUserId] = useState('')
   const [savingUserId, setSavingUserId] = useState('')
+  const historySectionRef = useRef<HTMLElement | null>(null)
 
   const load = useCallback(async () => {
     setBusy(true)
@@ -83,6 +96,12 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
   }, [apiToken])
 
   useEffect(() => { void load() }, [load])
+
+  // After the history section is rendered, smoothly bring it into view.
+  useEffect(() => {
+    if (!expandedUserId) return
+    historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [expandedUserId])
 
   const self = String(adminUser?._id || adminUser?.id || '')
 
@@ -151,12 +170,13 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
         <p className="rounded-lg bg-[#f8faf7] px-3 py-5 text-center text-xs text-[#7c887e]">{emptyText}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[620px] text-left">
+          <table className="w-full min-w-[720px] text-left">
             <thead><tr className="border-b border-[#edf0eb] text-[10px] uppercase tracking-wide text-[#89948b]">
               <th className="px-3 py-2 font-bold">Order ID</th>
               <th className="px-3 py-2 font-bold">Service</th>
               <th className="px-3 py-2 font-bold">Date</th>
               <th className="px-3 py-2 font-bold">Amount</th>
+              <th className="px-3 py-2 font-bold">Order mode</th>
               <th className="px-3 py-2 font-bold">Status</th>
             </tr></thead>
             <tbody>
@@ -166,6 +186,7 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
                   <td className="px-3 py-3 text-xs text-[#59675d]">{order.serviceType || '—'}</td>
                   <td className="px-3 py-3 text-xs text-[#59675d]">{formatDate(order.createdAt)}</td>
                   <td className="px-3 py-3 text-xs font-semibold text-[#314638]">{formatMoney(order.totalAmount)}</td>
+                  <td className="px-3 py-3 text-xs text-[#59675d]">{formatOrderMode(order)}</td>
                   <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-bold ${statusClasses(order.orderStatus)}`}>{order.orderStatus || 'Placed'}</span></td>
                 </tr>
               ))}
@@ -218,7 +239,7 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
           </Table>
 
           {shown.filter((user) => String(user._id || user.id || '') === expandedUserId).map((user) => (
-            <section key={`history-${expandedUserId}`} className="space-y-4 rounded-2xl border border-[#dfe8dd] bg-[#f8faf7] p-4 sm:p-5">
+            <section ref={historySectionRef} key={`history-${expandedUserId}`} id="selected-user-order-history" className="scroll-mt-6 space-y-4 rounded-2xl border border-[#dfe8dd] bg-[#f8faf7] p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div><h3 className="text-base font-bold text-[#20382c]">{user.name || 'User'} — order history</h3><p className="mt-1 text-xs text-[#7c887e]">Customer orders and chef-received orders are shown separately.</p></div>
                 <Btn onClick={() => setExpandedUserId('')}>Close history</Btn>
