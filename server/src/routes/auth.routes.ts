@@ -2164,7 +2164,7 @@ const getAllUsersHandler = async (
       .populate({
         path: "orderHistory",
         select:
-          "orderId totalAmount orderStatus serviceType deliveryType createdAt",
+          "orderId totalAmount orderStatus serviceType deliveryType paymentMethod paymentOption paymentStatus advancePaidAmount balanceAmountToCollect isAdvanceVerified paymentCaptured createdAt",
         options: { sort: { createdAt: -1 } },
       })
       .sort({ createdAt: -1 })
@@ -2186,7 +2186,7 @@ const getAllUsersHandler = async (
         .populate({
           path: "orderHistory",
           select:
-            "orderId totalAmount orderStatus serviceType deliveryType createdAt",
+            "orderId totalAmount orderStatus serviceType deliveryType paymentMethod paymentOption paymentStatus advancePaidAmount balanceAmountToCollect isAdvanceVerified paymentCaptured createdAt",
           options: { sort: { createdAt: -1 } },
         })
         .lean();
@@ -2209,6 +2209,13 @@ const getAllUsersHandler = async (
       orderStatus: o?.orderStatus || "Placed",
       serviceType: o?.serviceType || "",
       deliveryType: o?.deliveryType || "",
+      paymentMethod: o?.paymentMethod || "",
+      paymentOption: o?.paymentOption || "",
+      paymentStatus: o?.paymentStatus || "",
+      advancePaidAmount: Number(o?.advancePaidAmount) || 0,
+      balanceAmountToCollect: Number(o?.balanceAmountToCollect) || 0,
+      isAdvanceVerified: !!o?.isAdvanceVerified,
+      paymentCaptured: !!o?.paymentCaptured,
       createdAt: o?.createdAt || null,
     });
 

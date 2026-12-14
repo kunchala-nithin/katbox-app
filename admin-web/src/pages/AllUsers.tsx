@@ -10,6 +10,14 @@ type UserOrder = {
   serviceType?: string
   deliveryType?: string
   orderMode?: string
+  paymentMethod?: string
+  paymentMode?: string
+  paymentOption?: string
+  paymentStatus?: string
+  advancePaidAmount?: number | string
+  balanceAmountToCollect?: number | string
+  isAdvanceVerified?: boolean
+  paymentCaptured?: boolean
   createdAt?: string | null
 }
 
@@ -53,6 +61,29 @@ const formatOrderMode = (order: UserOrder): string => {
   if (normalized === 'standard') return 'Standard'
   if (normalized === 'doorstep') return 'Doorstep'
   return raw.replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+const formatPaymentMode = (order: UserOrder): string => {
+  const raw = String(order.paymentMode || order.paymentMethod || '').trim().toLowerCase()
+  if (!raw) return 'Not recorded'
+  if (['cod', 'cash', 'cash_on_delivery', 'cash on delivery'].includes(raw)) return 'COD'
+  if (['razorpay', 'online', 'upi', 'card', 'netbanking', 'wallet'].includes(raw)) return 'Online'
+  return raw.replace(/[_-]+/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase())
+}
+
+const formatPaymentOption = (order: UserOrder): string => {
+  const option = String(order.paymentOption || '').trim().toLowerCase()
+  if (option === 'advance') return 'Advance payment'
+  if (option === 'full') return 'Full payment'
+  return 'Payment option not recorded'
+}
+
+const formatPaymentStatus = (order: UserOrder): string => {
+  const status = String(order.paymentStatus || '').trim()
+  if (status) return status
+  if (order.paymentCaptured) return 'Paid'
+  if (order.isAdvanceVerified) return 'Advance verified'
+  return 'Not recorded'
 }
 
 const statusClasses = (status?: string): string => {
@@ -170,14 +201,17 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
         <p className="rounded-lg bg-[#f8faf7] px-3 py-5 text-center text-xs text-[#7c887e]">{emptyText}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left">
+          <table className="w-full min-w-[1120px] text-left">
             <thead><tr className="border-b border-[#edf0eb] text-[10px] uppercase tracking-wide text-[#89948b]">
               <th className="px-3 py-2 font-bold">Order ID</th>
               <th className="px-3 py-2 font-bold">Service</th>
               <th className="px-3 py-2 font-bold">Date</th>
               <th className="px-3 py-2 font-bold">Amount</th>
               <th className="px-3 py-2 font-bold">Order mode</th>
-              <th className="px-3 py-2 font-bold">Status</th>
+              <th className="px-3 py-2 font-bold">Payment mode</th>
+              <th className="px-3 py-2 font-bold">Payment details</th>
+              <th className="px-3 py-2 font-bold">Payment status</th>
+              <th className="px-3 py-2 font-bold">Order status</th>
             </tr></thead>
             <tbody>
               {orders.map((order, index) => (
@@ -187,6 +221,16 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
                   <td className="px-3 py-3 text-xs text-[#59675d]">{formatDate(order.createdAt)}</td>
                   <td className="px-3 py-3 text-xs font-semibold text-[#314638]">{formatMoney(order.totalAmount)}</td>
                   <td className="px-3 py-3 text-xs text-[#59675d]">{formatOrderMode(order)}</td>
+                  <td className="px-3 py-3 text-xs font-semibold text-[#314638]">{formatPaymentMode(order)}</td>
+                  <td className="px-3 py-3 text-xs text-[#59675d]">
+                    <div className="font-semibold text-[#314638]">{formatPaymentOption(order)}</div>
+                    <div className="mt-1 whitespace-nowrap">Advance paid: {formatMoney(order.advancePaidAmount)}</div>
+                    <div className="mt-0.5 whitespace-nowrap">Balance due: {formatMoney(order.balanceAmountToCollect)}</div>
+                  </td>
+                  <td className="px-3 py-3 text-xs text-[#59675d]">
+                    <div>{formatPaymentStatus(order)}</div>
+                    {order.isAdvanceVerified && <div className="mt-1 text-[10px] font-semibold text-emerald-700">Advance verified</div>}
+                  </td>
                   <td className="px-3 py-3"><span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-bold ${statusClasses(order.orderStatus)}`}>{order.orderStatus || 'Placed'}</span></td>
                 </tr>
               ))}
