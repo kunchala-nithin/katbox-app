@@ -699,7 +699,7 @@ export default function AllChefs({ apiToken }: PageProps) {
             </div>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div><label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#78857b]">Sort by</label><select value={sortKey} onChange={(event) => { setSortKey(event.target.value as ChefSortKey); setSortDirection(event.target.value === 'name' ? 'asc' : 'desc') }} className="h-10 min-w-[145px] rounded-lg border border-[#dfe5dc] bg-white px-3 text-xs font-semibold text-[#314638] outline-none focus:border-[#1d6848]"><option value="name">Chef name</option><option value="rating">Rating</option><option value="orders">Total orders</option><option value="earnings">Total earnings</option></select></div>
+            <div><label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#78857b]">Sort by</label><select value={sortKey} onChange={(event) => changeSort(event.target.value as ChefSortKey)} className="h-10 min-w-[145px] rounded-lg border border-[#dfe5dc] bg-white px-3 text-xs font-semibold text-[#314638] outline-none focus:border-[#1d6848]"><option value="name">Chef name</option><option value="rating">Rating</option><option value="orders">Total orders</option><option value="earnings">Total earnings</option></select></div>
             <button type="button" onClick={() => setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')} className="h-10 rounded-lg border border-[#dfe5dc] px-3 text-xs font-bold text-[#53645a] hover:bg-[#f6f8f4]" title="Change sort direction">{sortDirection === 'asc' ? '↑ Ascending' : '↓ Descending'}</button>
           </div>
         </div>
