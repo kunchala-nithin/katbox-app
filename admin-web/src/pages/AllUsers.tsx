@@ -95,6 +95,15 @@ const statusClasses = (status?: string): string => {
   return 'border-slate-200 bg-slate-100 text-slate-600'
 }
 
+// A user is labelled NEW for the first 24 hours after their account was created.
+const isNewUser = (user: AdminUser, currentTime: number): boolean => {
+  if (!user.createdAt) return false
+  const createdAt = new Date(user.createdAt).getTime()
+  if (!Number.isFinite(createdAt)) return false
+  const ageInMilliseconds = currentTime - createdAt
+  return ageInMilliseconds >= 0 && ageInMilliseconds < 24 * 60 * 60 * 1000
+}
+
 export default function AllUsers({ apiToken, adminUser }: Props) {
   const [rows, setRows] = useState<AdminUser[]>([])
   const [busy, setBusy] = useState(true)
@@ -104,7 +113,15 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
   const [filter, setFilter] = useState('All')
   const [expandedUserId, setExpandedUserId] = useState('')
   const [savingUserId, setSavingUserId] = useState('')
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
   const historySectionRef = useRef<HTMLElement | null>(null)
+
+  // Recheck periodically so the NEW tag disappears automatically after 24 hours,
+  // even if the admin page stays open without a refresh.
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setCurrentTime(Date.now()), 30 * 1000)
+    return () => window.clearInterval(intervalId)
+  }, [])
 
   const load = useCallback(async () => {
     setBusy(true)
@@ -135,6 +152,15 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
   }, [expandedUserId])
 
   const self = String(adminUser?._id || adminUser?.id || '')
+
+  // Counts are derived from the complete user list returned by the backend,
+  // so they remain accurate regardless of the currently selected filter/search.
+  const memberCounts = useMemo(() => ({
+    All: rows.length,
+    Customers: rows.filter((user) => !user.isChef && !user.isAdmin).length,
+    Chefs: rows.filter((user) => Boolean(user.isChef)).length,
+    Admins: rows.filter((user) => Boolean(user.isAdmin)).length,
+  }), [rows])
 
   const shown = useMemo(() => {
     const query = q.trim().toLowerCase()
@@ -250,7 +276,11 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
       <div className="mb-4 flex flex-wrap gap-3">
         <SearchBox value={q} onChange={setQ} placeholder="Search name, phone or email" />
         <select value={filter} onChange={(event) => setFilter(event.target.value)} className="rounded-lg border border-[#dfe5dc] bg-white px-3 py-2 text-sm text-[#263a2e]" aria-label="Filter users by role">
-          {['All', 'Customers', 'Chefs', 'Admins'].map((option) => <option key={option} value={option}>{option}</option>)}
+          {(['All', 'Chefs', 'Customers', 'Admins'] as const).map((option) => (
+            <option key={option} value={option}>
+              {option} ({memberCounts[option]})
+            </option>
+          ))}
         </select>
       </div>
 
@@ -267,9 +297,16 @@ export default function AllUsers({ apiToken, adminUser }: Props) {
               const isSelf = userId === self
               const expanded = expandedUserId === userId
               const isSaving = savingUserId === userId
+              const newUser = isNewUser(user, currentTime)
               return (
                 <tr key={userId || user.email || user.name} className="hover:bg-[#fbfcfa]">
-                  <td className={cell}><strong className="text-[#20382c]">{user.name || 'Unnamed user'}</strong><div className="mt-0.5 text-[11px] text-[#8a958c]">{user.email || 'No email'}</div></td>
+                  <td className={cell}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-[#20382c]">{user.name || 'Unnamed user'}</strong>
+                      {newUser && <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-emerald-700">NEW</span>}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#8a958c]">{user.email || 'No email'}</div>
+                  </td>
                   <td className={cell}>{user.phone || user.email || '—'}</td>
                   <td className={cell}><Status>{user.isAdmin ? 'Admin' : user.isChef ? 'Chef' : 'Customer'}</Status></td>
                   <td className={cell}><span className="font-bold text-[#20382c]">{customerCount(user)}</span>{user.orderCount !== undefined && <div className="text-[10px] text-[#89948b]">Spent {formatMoney(user.totalSpent)}</div>}</td>
