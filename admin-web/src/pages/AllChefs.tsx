@@ -11,6 +11,7 @@ import {
 } from './shared'
 
 type ChefStatusFilter = 'All' | 'Active' | 'Blocked' | 'Offline'
+type ChefSortKey = 'name' | 'rating' | 'orders' | 'earnings'
 type CouponServiceType = 'catering' | 'mealbox' | 'homemade' | 'quickbites'
 type FoodType = 'VEG' | 'NONVEG' | 'BOTH'
 
@@ -170,6 +171,10 @@ export default function AllChefs({ apiToken }: PageProps) {
   const [notice, setNotice] = useState('')
   const [filterTab, setFilterTab] = useState<ChefStatusFilter>('All')
   const [searchQuery, setSearchQuery] = useState('')
+  const [sortKey, setSortKey] = useState<ChefSortKey>('name')
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
   const [togglingChefId, setTogglingChefId] = useState('')
   const [deletingChefId, setDeletingChefId] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
@@ -234,6 +239,38 @@ export default function AllChefs({ apiToken }: PageProps) {
       return searchable.includes(query)
     })
   }, [chefs, filterTab, searchQuery])
+
+  useEffect(() => {
+    setPage(1)
+  }, [searchQuery, filterTab, pageSize])
+
+  const sortedChefs = useMemo(() => {
+    const valueFor = (chef: Chef) => {
+      if (sortKey === 'rating') return Number(chef.averageRating || chef.rating || 0)
+      if (sortKey === 'orders') return Number(chef.orderCount || 0)
+      if (sortKey === 'earnings') return Number(chef.totalEarned || 0)
+      return String(chef.name || chef.businessName || '').toLocaleLowerCase()
+    }
+    return [...filteredChefs].sort((a, b) => {
+      const left = valueFor(a)
+      const right = valueFor(b)
+      const comparison = typeof left === 'number' && typeof right === 'number'
+        ? left - right
+        : String(left).localeCompare(String(right))
+      return sortDirection === 'asc' ? comparison : -comparison
+    })
+  }, [filteredChefs, sortKey, sortDirection])
+
+  const totalPages = Math.max(1, Math.ceil(sortedChefs.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pageChefs = sortedChefs.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const pageStart = sortedChefs.length ? (currentPage - 1) * pageSize + 1 : 0
+  const pageEnd = Math.min(currentPage * pageSize, sortedChefs.length)
+
+  const changeSort = (key: ChefSortKey) => {
+    if (sortKey === key) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')
+    else { setSortKey(key); setSortDirection(key === 'name' ? 'asc' : 'desc') }
+  }
 
   const updateChef = (chefId: string, patch: Partial<Chef>) => {
     setChefs((previous) => previous.map((chef) =>
@@ -634,24 +671,42 @@ export default function AllChefs({ apiToken }: PageProps) {
   return (
     <Panel
       title="Chef management"
-      subtitle="Review chef profiles, contact details, ratings, order history, coupons and account access."
-      action={<Btn onClick={() => { setRefreshing(true); void load(true) }} disabled={loading || refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</Btn>}
+      subtitle="A clear workspace to review chef accounts, performance, compliance and promotions."
+      action={<div className="flex items-center gap-2"><span className="hidden text-xs text-[#829087] sm:inline">{chefs.length} chef profiles</span><Btn onClick={() => { setRefreshing(true); void load(true) }} disabled={loading || refreshing}>{refreshing ? 'Refreshing…' : '↻ Refresh'}</Btn></div>}
     >
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SearchBox value={searchQuery} onChange={setSearchQuery} placeholder="Search name, phone, email, FSSAI…" />
-        <div className="flex flex-wrap gap-2">
+      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {[
+          { label: 'Total chefs', value: stats.total, note: 'All registered profiles', tone: 'text-[#20382c]', icon: '♙' },
+          { label: 'Active accounts', value: stats.active, note: 'Access enabled', tone: 'text-emerald-700', icon: '✓' },
+          { label: 'Blocked accounts', value: stats.blocked, note: 'Access disabled', tone: 'text-rose-700', icon: '⊘' },
+          { label: 'Offline kitchens', value: stats.offline, note: 'Not accepting orders', tone: 'text-amber-700', icon: '◷' },
+        ].map((item) => (
+          <div key={item.label} className="rounded-xl border border-[#e6ebe4] bg-white px-4 py-3 shadow-[0_1px_2px_rgba(20,40,25,0.03)]">
+            <div className="flex items-start justify-between"><p className="text-xs font-semibold text-[#78857b]">{item.label}</p><span className={`flex h-8 w-8 items-center justify-center rounded-lg bg-[#f1f6f0] text-sm font-black ${item.tone}`}>{item.icon}</span></div>
+            <p className={`mt-2 text-2xl font-black tracking-tight ${item.tone}`}>{item.value}</p>
+            <p className="mt-0.5 text-[11px] text-[#8a958c]">{item.note}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mb-4 rounded-xl border border-[#e5eae3] bg-white p-3 sm:p-4">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="min-w-0 flex-1">
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#78857b]">Find a chef</label>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1"><SearchBox value={searchQuery} onChange={setSearchQuery} placeholder="Name, phone, email, location or FSSAI number…" /></div>
+              {searchQuery && <button type="button" onClick={() => setSearchQuery('')} className="shrink-0 rounded-lg border border-[#dfe5dc] px-3 py-2 text-xs font-bold text-[#53645a] hover:bg-[#f6f8f4]">Clear</button>}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div><label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#78857b]">Sort by</label><select value={sortKey} onChange={(event) => { setSortKey(event.target.value as ChefSortKey); setSortDirection(event.target.value === 'name' ? 'asc' : 'desc') }} className="h-10 min-w-[145px] rounded-lg border border-[#dfe5dc] bg-white px-3 text-xs font-semibold text-[#314638] outline-none focus:border-[#1d6848]"><option value="name">Chef name</option><option value="rating">Rating</option><option value="orders">Total orders</option><option value="earnings">Total earnings</option></select></div>
+            <button type="button" onClick={() => setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')} className="h-10 rounded-lg border border-[#dfe5dc] px-3 text-xs font-bold text-[#53645a] hover:bg-[#f6f8f4]" title="Change sort direction">{sortDirection === 'asc' ? '↑ Ascending' : '↓ Descending'}</button>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-[#edf0eb] pt-3">
           {FILTER_TABS.map((tab) => {
             const count = tab === 'All' ? stats.total : tab === 'Active' ? stats.active : tab === 'Blocked' ? stats.blocked : stats.offline
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setFilterTab(tab)}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold ${filterTab === tab ? 'border-[#1d6848] bg-[#1d6848] text-white' : 'border-[#dfe5dc] bg-white text-[#53645a]'}`}
-              >
-                {tab} <span className={`ml-1 rounded-md px-1.5 py-0.5 ${filterTab === tab ? 'bg-white/20' : 'bg-[#f1f4ef]'}`}>{count}</span>
-              </button>
-            )
+            return <button key={tab} type="button" onClick={() => setFilterTab(tab)} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${filterTab === tab ? 'border-[#1d6848] bg-[#eaf3ec] text-[#145536]' : 'border-[#e5eae3] bg-white text-[#647268] hover:bg-[#f7f9f6]'}`}>{tab}<span className={`rounded-md px-1.5 py-0.5 text-[10px] ${filterTab === tab ? 'bg-white text-[#145536]' : 'bg-[#f1f4ef] text-[#78857b]'}`}>{count}</span></button>
           })}
         </div>
       </div>
@@ -659,23 +714,27 @@ export default function AllChefs({ apiToken }: PageProps) {
       {error && <Notice error>{error}</Notice>}
       {notice && <Notice>{notice}</Notice>}
 
-      {loading ? <Loading label="Loading chefs…" /> : !filteredChefs.length ? (
-        <Empty title={searchQuery.trim() || filterTab !== 'All' ? 'No matching chefs' : 'No chefs yet'} description={searchQuery.trim() || filterTab !== 'All' ? 'Try adjusting your search or filter.' : 'Once chefs create their profiles, they will appear here.'} />
+      {loading ? <Loading label="Loading chefs…" /> : !sortedChefs.length ? (
+        <Empty title={searchQuery.trim() || filterTab !== 'All' ? 'No matching chefs' : 'No chefs yet'} description={searchQuery.trim() || filterTab !== 'All' ? 'Try another search term or choose a different status filter.' : 'Chef profiles will appear here after registration.'} />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-[#e5eae3] bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8ece5] bg-[#fbfcfa] px-4 py-3">
-            <div><h3 className="text-sm font-extrabold text-[#20382c]">Chef directory</h3><p className="mt-0.5 text-xs text-[#7c887e]">A consolidated view of chef profiles, performance and account controls.</p></div>
-            <span className="rounded-full bg-[#eaf2eb] px-3 py-1 text-xs font-bold text-[#1d6848]">{filteredChefs.length} result{filteredChefs.length === 1 ? '' : 's'}</span>
+        <div className="overflow-hidden rounded-xl border border-[#e3e9e1] bg-white shadow-[0_2px_8px_rgba(24,48,30,0.04)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8ece5] bg-[#fbfcfa] px-4 py-3">
+            <div><h3 className="text-sm font-extrabold text-[#20382c]">Chef directory</h3><p className="mt-0.5 text-xs text-[#7c887e]">Review each profile and take action from the same row.</p></div>
+            <div className="flex items-center gap-2 text-xs text-[#78857b]"><span className="rounded-md bg-[#edf4ed] px-2.5 py-1.5 font-bold text-[#1d6848]">{sortedChefs.length} matching</span><label className="flex items-center gap-2">Rows <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))} className="rounded-md border border-[#dfe5dc] bg-white px-2 py-1.5 font-semibold text-[#314638]"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option></select></label></div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="max-h-[68vh] overflow-auto">
             <table className="w-full min-w-[1120px] border-collapse text-left">
-              <thead className="bg-[#f3f6f1] text-[10px] font-extrabold uppercase tracking-wider text-[#718075]"><tr><th className="px-4 py-3">Chef</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">FSSAI / Location</th><th className="px-4 py-3">Rating</th><th className="px-4 py-3">Orders & earnings</th><th className="px-4 py-3">Account status</th><th className="px-4 py-3">Actions</th></tr></thead>
-              <tbody>{filteredChefs.map((chef) => renderChefTableRows(chef))}</tbody>
+              <thead className="sticky top-0 z-10 bg-[#f1f5f0] text-[10px] font-extrabold uppercase tracking-wider text-[#657469] shadow-[0_1px_0_#e3e9e1]"><tr><th className="px-4 py-3">Chef</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">FSSAI / Location</th><th className="px-4 py-3">Rating</th><th className="px-4 py-3">Orders & earnings</th><th className="px-4 py-3">Account status</th><th className="px-4 py-3">Actions</th></tr></thead>
+              <tbody>{pageChefs.map((chef) => renderChefTableRows(chef))}</tbody>
             </table>
           </div>
-          <div className="border-t border-[#e8ece5] bg-[#fbfcfa] px-4 py-2.5 text-[11px] text-[#89948b]">Tip: Scroll horizontally to view all columns on smaller screens. Select Coupons to expand coupon management beneath a chef.</div>
+          <div className="flex flex-col gap-3 border-t border-[#e8ece5] bg-[#fbfcfa] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-[#78857b]">Showing <strong className="text-[#314638]">{pageStart}–{pageEnd}</strong> of <strong className="text-[#314638]">{sortedChefs.length}</strong> chefs</p>
+            <div className="flex items-center gap-1.5"><button type="button" onClick={() => setPage(1)} disabled={currentPage === 1} className="rounded-lg border border-[#dfe5dc] px-2.5 py-2 text-xs font-bold text-[#53645a] disabled:cursor-not-allowed disabled:opacity-40">First</button><button type="button" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={currentPage === 1} className="rounded-lg border border-[#dfe5dc] px-3 py-2 text-xs font-bold text-[#53645a] disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span className="px-2 text-xs font-bold text-[#314638]">Page {currentPage} of {totalPages}</span><button type="button" onClick={() => setPage((value) => Math.min(totalPages, value + 1))} disabled={currentPage === totalPages} className="rounded-lg border border-[#dfe5dc] px-3 py-2 text-xs font-bold text-[#53645a] disabled:cursor-not-allowed disabled:opacity-40">Next</button><button type="button" onClick={() => setPage(totalPages)} disabled={currentPage === totalPages} className="rounded-lg border border-[#dfe5dc] px-2.5 py-2 text-xs font-bold text-[#53645a] disabled:cursor-not-allowed disabled:opacity-40">Last</button></div>
+          </div>
         </div>
       )}
+
 
       {editingChef && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edit-chef-title">
