@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { apiRequest, jsonBody } from '../services/api'
 import {
   Btn,
@@ -8,7 +8,6 @@ import {
   type PageProps,
   Panel,
   SearchBox,
-  Status,
 } from './shared'
 
 type ChefStatusFilter = 'All' | 'Active' | 'Blocked' | 'Offline'
@@ -532,7 +531,7 @@ export default function AllChefs({ apiToken }: PageProps) {
     </div>
   )
 
-  const renderChefCard = (chef: Chef) => {
+  const renderChefTableRows = (chef: Chef) => {
     const chefId = String(chef._id || chef.id || '')
     const blocked = chef.userIsChef === false
     const offline = chef.isAvailable === false
@@ -548,119 +547,87 @@ export default function AllChefs({ apiToken }: PageProps) {
     const isDeleting = deletingChefId === chefId
 
     return (
-      <article key={chefId} className={`overflow-hidden rounded-2xl border bg-white p-4 shadow-sm ${blocked ? 'border-rose-200 bg-rose-50/30' : 'border-[#e5eae3]'}`}>
-        <div className="flex flex-wrap items-start gap-3">
-          <img
-            src={chef.avatar || DEFAULT_AVATAR}
-            alt={`${chef.name || 'Chef'} avatar`}
-            onError={(event) => { event.currentTarget.src = DEFAULT_AVATAR }}
-            className="h-14 w-14 shrink-0 rounded-full border-2 border-[#dce8dc] object-cover"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="max-w-full truncate text-base font-extrabold text-[#20382c]">{chef.name || chef.businessName || 'Chef'}</h3>
-              <Status>{blocked ? 'Blocked' : 'Active'}</Status>
-            </div>
-            <p className="mt-1 text-sm font-semibold text-[#53645a]">{chef.specialty || 'Home Chef'}</p>
-            <p className="mt-1 text-xs text-[#7c887e]">{chef.location || 'Location not set'} <span className="mx-1">•</span> {chef.exp ? `${chef.exp} yrs experience` : '— yrs experience'}</p>
-          </div>
-          <div className="flex items-center gap-2 rounded-lg bg-[#f7f9f6] px-3 py-2">
-            <span className={`text-xs font-bold ${blocked ? 'text-rose-700' : 'text-emerald-700'}`}>{isToggling ? 'Updating…' : blocked ? 'Blocked' : 'Active'}</span>
-            <input
-              type="checkbox"
-              checked={!blocked}
-              disabled={isToggling || isDeleting}
-              onChange={(event) => void handleToggleBlock(chef, event.target.checked)}
-              aria-label={`Enable chef access for ${chef.name || 'chef'}`}
-              className="h-4 w-4 accent-[#1d6848]"
-            />
-          </div>
-        </div>
-
-        <div className="mt-4 divide-y divide-[#e8ece5] rounded-xl border border-[#e8ece5] bg-[#f8faf7] px-3">
-          <div className="grid grid-cols-[92px_minmax(0,1fr)] items-center gap-2 py-2.5 text-sm">
-            <span className="text-[10px] font-extrabold tracking-wider text-[#89948b]">PHONE</span>
-            <span className="break-all font-semibold text-[#314638]">{chef.phone || chef.userPhone || '—'}</span>
-          </div>
-          <div className="grid grid-cols-[92px_minmax(0,1fr)] items-center gap-2 py-2.5 text-sm">
-            <span className="text-[10px] font-extrabold tracking-wider text-[#89948b]">EMAIL</span>
-            <span className="break-all font-semibold text-[#314638]">{chef.userEmail || chef.email || '—'}</span>
-          </div>
-          <div className="grid grid-cols-[92px_minmax(0,1fr)] items-center gap-2 py-2.5 text-sm">
-            <span className="text-[10px] font-extrabold tracking-wider text-[#89948b]">FSSAI</span>
-            <span className="break-all font-extrabold text-[#314638]">{chef.fssaiNo ? String(chef.fssaiNo) : '—'}</span>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap gap-2">
-          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800">★ {rating}</span>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700">{reviewsCount} review{reviewsCount === 1 ? '' : 's'}</span>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700">{coupons.length} coupon{coupons.length === 1 ? '' : 's'}</span>
-          <span className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${offline ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${offline ? 'bg-rose-600' : 'bg-emerald-600'}`} />{offline ? 'Closed' : 'Open'}
-          </span>
-          <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700">{chef.foodType || 'BOTH'}</span>
-          <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700">Starting {formatMoney(chef.price)}</span>
-        </div>
-
-        <button type="button" onClick={() => setOrdersChef(chef)} className="mt-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-left hover:bg-emerald-100">
-          <span>
-            <span className="block text-sm font-extrabold text-emerald-900">{orderCount === 0 ? 'No orders received yet' : `${orderCount} order${orderCount === 1 ? '' : 's'} received`}</span>
-            {orderCount > 0 && <span className="mt-0.5 block text-xs font-semibold text-emerald-700">{deliveredCount} delivered</span>}
-          </span>
-          <span className="flex items-center gap-2">
-            {orderCount > 0 && <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-emerald-900">{formatMoney(totalEarned)}</span>}
-            <span className="text-lg text-emerald-800">›</span>
-          </span>
-        </button>
-
-        <button type="button" onClick={() => toggleCouponsSection(chefId)} className="mt-3 flex w-full items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-left hover:bg-amber-100">
-          <span className="text-sm font-extrabold text-amber-900">Coupons ({coupons.length})</span>
-          <span className="text-sm font-bold text-amber-800">{isCouponsExpanded ? '⌃' : '⌄'}</span>
-        </button>
-
-        {isCouponsExpanded && (
-          <div className="mt-2 rounded-xl border border-[#e8ece5] bg-[#f8faf7] p-3">
-            {coupons.length ? (
-              <div className="space-y-2">
-                {coupons.map((coupon, index) => {
-                  const couponId = String(coupon._id || '')
-                  const valueLabel = coupon.type === 'percent' ? `${coupon.value}% OFF` : `₹${coupon.value} OFF`
-                  const serviceLabel = coupon.serviceType ? SERVICE_TYPE_LABEL[coupon.serviceType] || coupon.serviceType : 'Catering'
-                  return (
-                    <div key={couponId || `coupon-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-green-800 px-2 py-1 text-xs font-extrabold tracking-wide text-white">{coupon.code || 'NO CODE'}</span>
-                        <span className="text-sm font-extrabold text-[#20382c]">{valueLabel}</span>
-                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">{serviceLabel}</span>
-                        {coupon.description && <span className="text-xs text-[#7c887e]">{coupon.description}</span>}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={deletingCouponId === couponId}
-                        onClick={() => void handleDeleteCoupon(chefId, coupon)}
-                        className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 disabled:opacity-50"
-                      >
-                        {deletingCouponId === couponId ? 'Deleting…' : 'Delete'}
-                      </button>
-                    </div>
-                  )
-                })}
+      <Fragment key={chefId}>
+        <tr className="border-b border-[#edf0eb] align-top transition hover:bg-[#f8faf7]">
+          <td className="whitespace-nowrap px-4 py-4">
+            <div className="flex min-w-[190px] items-center gap-3">
+              <img src={chef.avatar || DEFAULT_AVATAR} alt={`${chef.name || 'Chef'} avatar`} onError={(event) => { event.currentTarget.src = DEFAULT_AVATAR }} className="h-11 w-11 shrink-0 rounded-full border border-[#dce8dc] object-cover" />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-extrabold text-[#20382c]">{chef.name || chef.businessName || 'Chef'}</div>
+                <div className="mt-0.5 max-w-[180px] truncate text-xs text-[#77847a]">{chef.specialty || 'Home Chef'}</div>
+                <div className="mt-1 text-[11px] text-[#8a958c]">{chef.exp ? `${chef.exp} yrs experience` : 'Experience not set'}</div>
               </div>
-            ) : (
-              <p className="py-4 text-center text-xs font-medium text-[#89948b]">No coupons yet for this chef.</p>
-            )}
-            {!isAddingCoupon ? (
-              <button type="button" onClick={() => openAddCouponForm(chefId)} className="mt-3 w-full rounded-lg bg-green-800 px-3 py-2.5 text-sm font-bold text-white hover:bg-green-900">+ Add Coupon</button>
-            ) : renderCouponForm(chefId)}
-          </div>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="min-w-[190px] space-y-1 text-xs">
+              <div className="font-semibold text-[#314638]">{chef.phone || chef.userPhone || 'Phone not added'}</div>
+              <div className="max-w-[220px] break-all text-[#68766c]">{chef.userEmail || chef.email || 'Email not added'}</div>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="min-w-[140px] text-xs">
+              <div className="font-bold text-[#314638]">{chef.fssaiNo ? String(chef.fssaiNo) : '—'}</div>
+              <div className="mt-1 max-w-[170px] text-[#77847a]">{chef.location || chef.city || chef.address || 'Location not set'}</div>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="min-w-[105px] space-y-1">
+              <div className="text-sm font-extrabold text-amber-700">★ {rating}</div>
+              <div className="text-xs text-[#77847a]">{reviewsCount} reviews</div>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="min-w-[120px] space-y-1 text-xs">
+              <div className="font-extrabold text-[#20382c]">{orderCount} orders</div>
+              <div className="text-[#77847a]">{deliveredCount} delivered</div>
+              <div className="font-bold text-emerald-800">{formatMoney(totalEarned)} earned</div>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="min-w-[130px] space-y-1.5">
+              <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-extrabold ${blocked ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{blocked ? 'Blocked' : 'Active'}</span>
+              <div><span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${offline ? 'bg-slate-100 text-slate-600' : 'bg-blue-50 text-blue-700'}`}>{offline ? 'Offline' : 'Available'}</span></div>
+              <label className="flex items-center gap-2 pt-1 text-[11px] font-semibold text-[#657368]">
+                <input type="checkbox" checked={!blocked} disabled={isToggling || isDeleting} onChange={(event) => void handleToggleBlock(chef, event.target.checked)} className="h-4 w-4 accent-[#1d6848]" />
+                {isToggling ? 'Updating…' : 'Access enabled'}
+              </label>
+            </div>
+          </td>
+          <td className="px-4 py-4">
+            <div className="flex min-w-[190px] flex-wrap gap-1.5">
+              <button type="button" onClick={() => setOrdersChef(chef)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100">Orders</button>
+              <button type="button" onClick={() => toggleCouponsSection(chefId)} className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">Coupons ({coupons.length})</button>
+              <button type="button" disabled={isDeleting} onClick={() => openEditModal(chef)} className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 disabled:opacity-50">Edit</button>
+              <button type="button" disabled={isDeleting} onClick={() => void handleDeleteChef(chef)} className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 disabled:opacity-50">{isDeleting ? 'Deleting…' : 'Delete'}</button>
+            </div>
+          </td>
+        </tr>
+        {isCouponsExpanded && (
+          <tr key={`${chefId}-coupons`} className="border-b border-[#e8ece5] bg-[#fbfcfa]">
+            <td colSpan={7} className="px-4 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h4 className="text-sm font-extrabold text-[#20382c]">{chef.name || 'Chef'} — Coupons</h4><p className="mt-0.5 text-xs text-[#77847a]">Manage promotional coupons assigned to this chef.</p></div>
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">{coupons.length} coupon{coupons.length === 1 ? '' : 's'}</span>
+              </div>
+              {coupons.length ? (
+                <div className="mt-3 overflow-x-auto rounded-xl border border-[#e8ece5] bg-white">
+                  <table className="w-full min-w-[650px] text-left text-xs">
+                    <thead className="bg-[#f5f7f3] text-[10px] font-extrabold uppercase tracking-wider text-[#78857b]"><tr><th className="px-3 py-2.5">Code</th><th className="px-3 py-2.5">Discount</th><th className="px-3 py-2.5">Service</th><th className="px-3 py-2.5">Description</th><th className="px-3 py-2.5">Action</th></tr></thead>
+                    <tbody>{coupons.map((coupon, index) => {
+                      const couponId = String(coupon._id || '')
+                      const valueLabel = coupon.type === 'percent' ? `${coupon.value}% OFF` : `₹${coupon.value} OFF`
+                      const serviceLabel = coupon.serviceType ? SERVICE_TYPE_LABEL[coupon.serviceType] || coupon.serviceType : 'Catering'
+                      return <tr key={couponId || `coupon-${index}`} className="border-t border-[#edf0eb]"><td className="px-3 py-2.5 font-extrabold text-[#20382c]">{coupon.code || 'NO CODE'}</td><td className="px-3 py-2.5 font-bold text-emerald-800">{valueLabel}</td><td className="px-3 py-2.5 text-[#53645a]">{serviceLabel}</td><td className="px-3 py-2.5 text-[#77847a]">{coupon.description || '—'}</td><td className="px-3 py-2.5"><button type="button" disabled={deletingCouponId === couponId} onClick={() => void handleDeleteCoupon(chefId, coupon)} className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700 disabled:opacity-50">{deletingCouponId === couponId ? 'Deleting…' : 'Delete'}</button></td></tr>
+                    })}</tbody>
+                  </table>
+                </div>
+              ) : <p className="mt-3 rounded-lg border border-dashed border-[#dfe5dc] p-4 text-center text-xs text-[#89948b]">No coupons have been added for this chef.</p>}
+              {!isAddingCoupon ? <button type="button" onClick={() => openAddCouponForm(chefId)} className="mt-3 rounded-lg bg-[#166534] px-4 py-2 text-xs font-bold text-white hover:bg-green-900">+ Add Coupon</button> : <div className="mt-3 max-w-2xl">{renderCouponForm(chefId)}</div>}
+            </td>
+          </tr>
         )}
-
-        <div className="mt-3 flex gap-2">
-          <button type="button" disabled={isDeleting} onClick={() => openEditModal(chef)} className="flex-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-700 disabled:opacity-50">Edit profile</button>
-          <button type="button" disabled={isDeleting} onClick={() => void handleDeleteChef(chef)} className="flex-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50">{isDeleting ? 'Deleting…' : 'Delete chef'}</button>
-        </div>
-      </article>
+      </Fragment>
     )
   }
 
@@ -695,8 +662,18 @@ export default function AllChefs({ apiToken }: PageProps) {
       {loading ? <Loading label="Loading chefs…" /> : !filteredChefs.length ? (
         <Empty title={searchQuery.trim() || filterTab !== 'All' ? 'No matching chefs' : 'No chefs yet'} description={searchQuery.trim() || filterTab !== 'All' ? 'Try adjusting your search or filter.' : 'Once chefs create their profiles, they will appear here.'} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {filteredChefs.map(renderChefCard)}
+        <div className="overflow-hidden rounded-2xl border border-[#e5eae3] bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8ece5] bg-[#fbfcfa] px-4 py-3">
+            <div><h3 className="text-sm font-extrabold text-[#20382c]">Chef directory</h3><p className="mt-0.5 text-xs text-[#7c887e]">A consolidated view of chef profiles, performance and account controls.</p></div>
+            <span className="rounded-full bg-[#eaf2eb] px-3 py-1 text-xs font-bold text-[#1d6848]">{filteredChefs.length} result{filteredChefs.length === 1 ? '' : 's'}</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1120px] border-collapse text-left">
+              <thead className="bg-[#f3f6f1] text-[10px] font-extrabold uppercase tracking-wider text-[#718075]"><tr><th className="px-4 py-3">Chef</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">FSSAI / Location</th><th className="px-4 py-3">Rating</th><th className="px-4 py-3">Orders & earnings</th><th className="px-4 py-3">Account status</th><th className="px-4 py-3">Actions</th></tr></thead>
+              <tbody>{filteredChefs.map((chef) => renderChefTableRows(chef))}</tbody>
+            </table>
+          </div>
+          <div className="border-t border-[#e8ece5] bg-[#fbfcfa] px-4 py-2.5 text-[11px] text-[#89948b]">Tip: Scroll horizontally to view all columns on smaller screens. Select Coupons to expand coupon management beneath a chef.</div>
         </div>
       )}
 
