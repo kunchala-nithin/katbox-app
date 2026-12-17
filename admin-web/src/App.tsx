@@ -29,6 +29,7 @@ import BannersPage from './pages/Banners'
 import MessagesPage from './pages/Messages'
 import NotificationsPage from './pages/Notifications'
 import SettingsPage from './pages/Settings'
+import AdminPushNotifications from './components/AdminPushNotifications'
 
 type AdminUser = {
   _id?: string
@@ -455,8 +456,14 @@ function formatDatePickerLabel(value: string) {
   })
 }
 
+function getInitialAdminPage(): Page {
+  const requestedPage = new URLSearchParams(window.location.search).get('page')
+  const validPages: Page[] = ['Dashboard', 'Analytics', 'All Users', 'All Chefs', 'All Orders', 'Banners', 'Messages', 'Notifications', 'Settings']
+  return validPages.includes(requestedPage as Page) ? requestedPage as Page : 'Dashboard'
+}
+
 function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => void; adminUser: AdminUser; apiToken: string | null }) {
-  const [activePage, setActivePage] = useState<Page>('Dashboard')
+  const [activePage, setActivePage] = useState<Page>(() => getInitialAdminPage())
   const [orderDateMode, setOrderDateMode] = useState<'today' | 'all' | 'custom'>('today')
   const [orderDateFilter, setOrderDateFilter] = useState(() => getLocalDateInputValue())
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -464,6 +471,10 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
 
   const navigate = (page: Page) => {
     setActivePage(page)
+    const nextUrl = new URL(window.location.href)
+    if (page === 'Dashboard') nextUrl.searchParams.delete('page')
+    else nextUrl.searchParams.set('page', page)
+    window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`)
     setSidebarOpen(false)
   }
 
@@ -590,10 +601,7 @@ function AdminDashboard({ onLogout, adminUser, apiToken }: { onLogout: () => voi
               />
               <kbd>⌘ K</kbd>
             </div>
-            <button className="icon-button notification-button" title="Notifications">
-              <Bell size={19} />
-              <span className="notification-dot" />
-            </button>
+            <AdminPushNotifications apiToken={apiToken} onOpenOrders={() => navigate('All Orders')} />
             <div className="topbar-profile">
               <div className="profile-avatar">A</div>
               <div className="top-profile-copy">

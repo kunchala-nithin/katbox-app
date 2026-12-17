@@ -2,7 +2,7 @@
 import mongoose, { Document, Schema } from "mongoose";
 
 export type FCMAppType = "customer" | "chef";
-export type FCMPlatform = "android" | "ios";
+export type FCMPlatform = "android" | "ios" | "web";
 export type FCMUserRole = "customer" | "admin" | "chef";
 
 // Compatibility alias used by existing notification utilities.
@@ -83,7 +83,7 @@ const fcmDeviceSchema = new Schema<IFCMDevice>(
 
     platform: {
       type: String,
-      enum: ["android", "ios"],
+      enum: ["android", "ios", "web"],
       required: true,
     },
 

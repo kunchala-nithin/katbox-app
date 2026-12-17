@@ -2514,10 +2514,23 @@ router.post(
         });
       }
 
-      if (platform !== "android" && platform !== "ios") {
+      if (
+        platform !== "android" &&
+        platform !== "ios" &&
+        platform !== "web"
+      ) {
         return res.status(400).json({
           success: false,
           message: "Unsupported device platform.",
+        });
+      }
+
+      // Browser push registration is currently supported for the Admin Web
+      // application only. Keep customer and chef app registrations native.
+      if (platform === "web" && appId !== "com.katbox.admin") {
+        return res.status(400).json({
+          success: false,
+          message: "Web notification tokens are only supported for the Admin application.",
         });
       }
 

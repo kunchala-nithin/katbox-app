@@ -1114,3 +1114,37 @@ button {
     padding: 15px;
   }
 }
+
+
+/* Firebase browser push controls and live order-alert toast */
+.admin-push-wrap { position: relative; display: flex; align-items: center; }
+.admin-push-trigger { color: #52685a; }
+.admin-push-enabled { color: #1c7650; }
+.admin-push-panel { position: absolute; z-index: 40; top: calc(100% + 14px); right: -10px; width: min(340px, calc(100vw - 32px)); padding: 17px; border: 1px solid #e3e9e3; border-radius: 14px; background: #fff; box-shadow: 0 16px 45px rgba(24, 59, 45, .16); color: #294235; }
+.admin-push-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.admin-push-panel-head > div { display: flex; flex-direction: column; gap: 4px; }
+.admin-push-panel-head strong { font-size: 13px; }
+.admin-push-panel-head span, .admin-push-help, .admin-push-last { color: #7b897f; font-size: 11px; line-height: 1.55; }
+.admin-push-close { display: grid; place-items: center; flex: 0 0 auto; width: 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: #7c8980; cursor: pointer; }
+.admin-push-close:hover { background: #f1f5f0; }
+.admin-push-status-row { display: flex; align-items: center; gap: 8px; margin: 17px 0 12px; color: #52685a; font-size: 11px; }
+.admin-push-status-row > svg { margin-left: auto; color: #278357; }
+.admin-push-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #d5a24b; }
+.admin-push-status-dot.is-enabled { background: #2c9a62; box-shadow: 0 0 0 3px #e8f5ec; }
+.admin-push-error { margin: 10px 0; padding: 9px 10px; border-radius: 8px; background: #fff3ef; color: #a34a35; font-size: 11px; line-height: 1.5; }
+.admin-push-enable { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 39px; margin: 12px 0 4px; border: 0; border-radius: 9px; background: #174b38; color: #fff; font-size: 11px; font-weight: 750; cursor: pointer; }
+.admin-push-enable:disabled { opacity: .7; cursor: wait; }
+.admin-push-spin { animation: admin-push-rotate 1s linear infinite; }
+@keyframes admin-push-rotate { to { transform: rotate(360deg); } }
+.admin-push-help { margin: 10px 0 0; }
+.admin-push-last { margin: 9px 0 0; color: #9aa49d; }
+.admin-push-toast { position: fixed; z-index: 100; top: 92px; right: 26px; display: flex; gap: 12px; width: min(390px, calc(100vw - 32px)); padding: 15px; border: 1px solid #e2e9e2; border-radius: 14px; background: #fff; box-shadow: 0 18px 55px rgba(24, 59, 45, .2); }
+.admin-push-toast-alarm { border-color: #e5c27e; box-shadow: 0 18px 55px rgba(143, 99, 25, .2); }
+.admin-push-toast-icon { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border-radius: 10px; background: #edf5ef; color: #1d6a49; }
+.admin-push-toast-alarm .admin-push-toast-icon { background: #fff3d9; color: #a16b14; }
+.admin-push-toast-copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding-top: 1px; }
+.admin-push-toast-copy strong { color: #263d30; font-size: 12px; }
+.admin-push-toast-copy span { color: #64746a; font-size: 11px; line-height: 1.5; }
+.admin-push-toast-copy small { color: #8b968e; font-size: 10px; }
+.admin-push-toast-copy button { margin-top: 5px; padding: 6px 10px; border: 0; border-radius: 7px; background: #174b38; color: #fff; font-size: 10px; font-weight: 700; cursor: pointer; }
+@media (max-width: 600px) { .admin-push-toast { top: 82px; right: 12px; } .admin-push-panel { right: -48px; } }
