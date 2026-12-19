@@ -45,35 +45,13 @@ function isOrderAlarm(data: Record<string, string>) {
   )
 }
 
-function playTenSecondAlarm(context: AudioContext) {
-  if (context.state !== 'running') return
-
-  const start = context.currentTime + 0.03
-  const end = start + 10
-  const oscillator = context.createOscillator()
-  const gain = context.createGain()
-  oscillator.type = 'square'
-  oscillator.frequency.setValueAtTime(880, start)
-  gain.gain.setValueAtTime(0, start)
-
-  for (let index = 0; index < 20; index += 1) {
-    const pulseStart = start + index * 0.5
-    const frequency = index % 2 === 0 ? 880 : 660
-    oscillator.frequency.setValueAtTime(frequency, pulseStart)
-    gain.gain.setValueAtTime(0.0001, pulseStart)
-    gain.gain.linearRampToValueAtTime(0.12, pulseStart + 0.025)
-    gain.gain.setValueAtTime(0.12, pulseStart + 0.22)
-    gain.gain.linearRampToValueAtTime(0.0001, pulseStart + 0.27)
-  }
-
-  oscillator.connect(gain)
-  gain.connect(context.destination)
-  oscillator.start(start)
-  oscillator.stop(end)
-  oscillator.onended = () => {
-    oscillator.disconnect()
-    gain.disconnect()
-  }
+function playCustomAlarm(audio: HTMLAudioElement) {
+  audio.pause()
+  audio.currentTime = 0
+  audio.volume = 1
+  void audio.play().catch((error) => {
+    console.warn('[KatBox Admin] Custom alarm playback was blocked:', error)
+  })
 }
 
 export default function AdminPushNotifications({ apiToken, onOpenOrders }: Props) {
@@ -87,20 +65,32 @@ export default function AdminPushNotifications({ apiToken, onOpenOrders }: Props
   const [showPanel, setShowPanel] = useState(false)
   const [lastReceived, setLastReceived] = useState('')
   const [audioUnlocked, setAudioUnlocked] = useState(false)
-  const audioContextRef = useRef<AudioContext | null>(null)
+  const audioUnlockedRef = useRef(false)
+  const alarmAudioRef = useRef<HTMLAudioElement | null>(null)
   const messagingUnsubscribeRef = useRef<(() => void) | null>(null)
   const registeredTokenRef = useRef('')
 
   const unlockAudio = useCallback(async () => {
-    const AudioContextConstructor = window.AudioContext
-    if (!AudioContextConstructor) return
-    if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-      audioContextRef.current = new AudioContextConstructor()
+    if (!alarmAudioRef.current) {
+      alarmAudioRef.current = new Audio('/sounds/alarm_10s.mp3')
+      alarmAudioRef.current.preload = 'auto'
     }
-    if (audioContextRef.current.state === 'suspended') {
-      await audioContextRef.current.resume()
+
+    const audio = alarmAudioRef.current
+    audio.muted = true
+    try {
+      await audio.play()
+      audio.pause()
+      audio.currentTime = 0
+      audio.muted = false
+      audioUnlockedRef.current = true
+      setAudioUnlocked(true)
+    } catch (error) {
+      audio.muted = false
+      audioUnlockedRef.current = false
+      setAudioUnlocked(false)
+      throw new Error('Your browser blocked alarm audio. Click Enable alarm sound again and allow audio playback.')
     }
-    setAudioUnlocked(audioContextRef.current.state === 'running')
   }, [])
 
   const registerPush = useCallback(async () => {
@@ -158,8 +148,8 @@ export default function AdminPushNotifications({ apiToken, onOpenOrders }: Props
       setNotice({ title, body, orderId: data.orderId, isAlarm: alarm })
       setLastReceived(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
 
-      if (alarm && audioContextRef.current?.state === 'running') {
-        playTenSecondAlarm(audioContextRef.current)
+      if (alarm && audioUnlockedRef.current && alarmAudioRef.current) {
+        playCustomAlarm(alarmAudioRef.current)
       }
 
     })
@@ -204,8 +194,10 @@ export default function AdminPushNotifications({ apiToken, onOpenOrders }: Props
 
   useEffect(() => () => {
     messagingUnsubscribeRef.current?.()
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      void audioContextRef.current.close()
+    if (alarmAudioRef.current) {
+      alarmAudioRef.current.pause()
+      alarmAudioRef.current.src = ''
+      alarmAudioRef.current = null
     }
   }, [])
 
